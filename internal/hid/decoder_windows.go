@@ -94,6 +94,9 @@ func NewDecoder(h windows.Handle) (*Decoder, error) {
 	return d, nil
 }
 
+// ButtonName is how a Button-page usage appears in State.Buttons.
+func ButtonName(usage uint16) string { return fmt.Sprintf("btn:%d", usage) }
+
 func valueName(page, usage uint16) string {
 	if page == 0x01 {
 		if n, ok := axisNames[usage]; ok {
@@ -135,7 +138,7 @@ func (d *Decoder) Decode(report []byte, into *State) {
 			continue
 		}
 		for _, u := range list[:n] {
-			name := fmt.Sprintf("btn:%d", u)
+			name := ButtonName(u)
 			if !slices.Contains(into.Buttons, name) {
 				into.Buttons = append(into.Buttons, name)
 			}

@@ -60,7 +60,8 @@ func main() {
 	})
 	svc.app = app
 	svc.testers = svc.newTesters()
-	svc.testers.SetActive(*show)
+	svc.overlay.mainVisible.Store(*show)
+	svc.updateReading()
 
 	svc.window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "main",
@@ -75,7 +76,8 @@ func main() {
 	})
 	// Closing only hides: the app keeps running in the tray.
 	svc.window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		svc.testers.SetActive(false)
+		svc.overlay.mainVisible.Store(false)
+		svc.updateReading()
 		svc.window.Hide()
 		e.Cancel()
 	})
@@ -88,6 +90,38 @@ func main() {
 
 	menu := app.NewMenu()
 	menu.Add("Abrir GPM").OnClick(func(*application.Context) { svc.showWindow("") })
+	overlayItem := menu.AddCheckbox("Overlay na tela", svc.GetSettings().Overlay)
+	inputsItem := menu.AddCheckbox("Mostrar botões no overlay", svc.GetSettings().OverlayInputs)
+	debugItem := menu.AddCheckbox("Modo debug (gravar botões)", false)
+	overlayItem.OnClick(func(ctx *application.Context) {
+		if err := svc.SetOverlay(ctx.ClickedMenuItem().Checked()); err != nil {
+			slog.Error("overlay", "err", err)
+		}
+	})
+	inputsItem.OnClick(func(ctx *application.Context) {
+		if err := svc.SetOverlayInputs(ctx.ClickedMenuItem().Checked()); err != nil {
+			slog.Error("overlay inputs", "err", err)
+		}
+	})
+	debugItem.OnClick(func(ctx *application.Context) {
+		on := ctx.ClickedMenuItem().Checked()
+		if on && !svc.GetSettings().Overlay {
+			if err := svc.SetOverlay(true); err != nil {
+				slog.Error("overlay", "err", err)
+			}
+		}
+		if err := svc.SetDebug(on); err != nil {
+			slog.Error("debug mode", "err", err)
+		} else if !on {
+			svc.showWindow("") // the report is shown there
+		}
+	})
+	svc.onSettings = func(v SettingsView) {
+		overlayItem.SetChecked(v.Overlay)
+		inputsItem.SetChecked(v.OverlayInputs)
+		debugItem.SetChecked(v.Debug)
+	}
+	menu.AddSeparator()
 	autostart := menu.AddCheckbox("Iniciar com o Windows", svc.GetSettings().Autostart)
 	autostart.OnClick(func(ctx *application.Context) {
 		on := ctx.ClickedMenuItem().Checked()
@@ -106,6 +140,9 @@ func main() {
 			slog.Error("device watcher", "err", err)
 		}
 		app.Event.Emit("devices:changed", svc.ListDevices())
+		if svc.GetSettings().Overlay {
+			svc.applyOverlay()
+		}
 	})
 	app.OnShutdown(svc.shutdown)
 

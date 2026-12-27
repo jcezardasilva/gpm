@@ -22,6 +22,7 @@ type Profile struct {
 	Alias     string            `json:"alias,omitempty"` // user-given name
 	Platform  string            `json:"platform"`
 	Layout    string            `json:"layout,omitempty"` // drawing used by the GUI; empty = platform default
+	Color     string            `json:"color,omitempty"`  // "#rrggbb"; empty = platform color
 	ButtonMap map[string]string `json:"buttonMap"`        // physical input ("btn:1") -> logical button ("south")
 	Deadzone  float64           `json:"deadzone"`
 	InvertY   bool              `json:"invertY"`
@@ -31,7 +32,11 @@ type Profile struct {
 
 // Settings are app-wide preferences.
 type Settings struct {
-	PopupOnChange bool `json:"popupOnChange"`
+	PopupOnChange bool   `json:"popupOnChange"`
+	Overlay       bool   `json:"overlay"`
+	OverlayCorner string `json:"overlayCorner,omitempty"` // "top-right" if empty
+	// Hides what is being pressed from the overlay, for fair local matches.
+	OverlayHideInputs bool `json:"overlayHideInputs,omitempty"`
 }
 
 type fileFormat struct {
@@ -100,7 +105,7 @@ func (s *Store) Resolve(key, modelKey string) (p Profile, found bool) {
 	}
 	if key != modelKey {
 		if tmpl, ok := s.Get(modelKey); ok {
-			tmpl.Key, tmpl.Alias = key, ""
+			tmpl.Key, tmpl.Alias, tmpl.Color = key, "", ""
 			tmpl.FirstSeen, tmpl.LastSeen = time.Time{}, time.Time{}
 			return tmpl, false
 		}

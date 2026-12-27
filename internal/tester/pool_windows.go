@@ -47,6 +47,7 @@ func (e *entry) halt() {
 type Pool struct {
 	list     func() []Target
 	onState  func(State)
+	onRaw    func(State)
 	onStatus func([]Status)
 
 	// Replaced in tests.
@@ -67,9 +68,9 @@ type Pool struct {
 }
 
 // NewPool creates an inactive pool. list returns the connected controllers.
-func NewPool(list func() []Target, onState func(State), onStatus func([]Status)) *Pool {
+func NewPool(list func() []Target, onState, onRaw func(State), onStatus func([]Status)) *Pool {
 	return &Pool{
-		list: list, onState: onState, onStatus: onStatus,
+		list: list, onState: onState, onRaw: onRaw, onStatus: onStatus,
 		startHID: StartHID, startXInput: StartXInput, slots: XInputSlots,
 		kick: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}),
 		entries: map[string]*entry{},
@@ -244,6 +245,7 @@ func (p *Pool) ensure(e *entry) {
 	}
 	sink := Sink{
 		OnState: p.onState,
+		OnRaw:   p.onRaw,
 		// Runs in the reader goroutine; the next sync picks it up.
 		OnError: func(error) { e.fail.Store(true) },
 	}

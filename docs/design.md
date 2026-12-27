@@ -15,7 +15,7 @@ cada dispositivo**.
 | App na bandeja, inicia com o login, instância única | Windows Service (Session 0) |
 | Detecção de conexão/desconexão USB e Bluetooth (HID + XInput) | Remapeamento aplicado aos jogos (driver virtual + HidHide) |
 | Identificação de plataforma por VID/PID (Xbox, PlayStation, Switch, Wii…) | Rumble, LEDs, bateria por protocolo proprietário |
-| Perfil salvo por dispositivo: apelido, plataforma, mapa de botões, zona morta | Sincronização em nuvem |
+| Perfil salvo por dispositivo: apelido, cor, plataforma, mapa de botões, zona morta | Sincronização em nuvem |
 | Mosaico com o estado ao vivo de todos os controles ao mesmo tempo (botões, eixos e direcional) | Calibração gravada no driver |
 | Layout visual selecionável: Xbox, PlayStation, Switch Pro, Wii Remote, GameCube, Steam Deck, Arcade, Genérico | Editor de layouts personalizados |
 
@@ -148,7 +148,7 @@ testador e à documentação do controle. Na fase 2 ele será a entrada do remap
 
 - Ao iniciar, só o ícone da bandeja aparece. `--show` abre a janela.
 - A tela principal é um **mosaico** (grade ou linha, preferência em `localStorage`) com todos os
-  controles ao vivo. **Mapear botões** abre o painel de um controle no lugar do mosaico.
+  controles ao vivo. **Configurar** abre o painel de um controle no lugar do mosaico.
 - **Ao conectar**, a janela aparece e o novo controle é destacado no mosaico (evento
   `ui:focus-device`). Se um painel estiver aberto, ele continua aberto: só um aviso aparece.
 - Ao desconectar, a janela aparece com a lista atualizada.
@@ -156,7 +156,21 @@ testador e à documentação do controle. Na fase 2 ele será a entrada do remap
 - Os eventos do backend são tratados em fila no frontend, para que a atualização da lista e o
   foco no novo dispositivo não disputem a seleção.
 
-### 3.5.1 Layouts
+### 3.5.1 Overlay e modo debug
+
+- O overlay (`overlay.go`, `frontend/overlay.*`) é uma segunda janela Wails transparente, com
+  `WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST`: não recebe cliques nem foco. É criada só
+  quando ativada. Os controles são lidos enquanto a janela principal ou o overlay estiver visível.
+- `SetOverlayInputs(false)` esconde os botões apertados do overlay, inclusive no log do modo debug
+  (fica só a contagem de alertas), para não revelar as jogadas em partidas locais.
+- O modo debug só existe com o overlay ligado e não é lembrado entre execuções. `internal/inputlog`
+  recebe todas as leituras (`Sink.OnRaw`, antes do limite de 16 ms) e grava pressionar/soltar em CSV.
+  Direções de analógico e direcional contam como botões, com histerese.
+- Sinais de falha: solta e volta em até 20 ms, toque menor que 10 ms, ainda pressionado no fim, e
+  entradas esperadas (mapa salvo, ou as declaradas pelo controle) sem nenhum registro. No XInput a
+  leitura ocorre a cada 8 ms, então falhas mais curtas podem não aparecer.
+
+### 3.5.2 Layouts
 
 `frontend/layouts.js` descreve cada desenho de forma declarativa: corpo, `btn`, `trigger`,
 `stick`, `dpad`, decoração. Um único renderizador gera o SVG. Os rótulos vêm da plataforma
@@ -174,15 +188,18 @@ botões que o layout atual não desenha aparecem esmaecidos.
 | Método | Descrição |
 |---|---|
 | `ListDevices() []DeviceView` | Dispositivos conectados, cada um com seu perfil |
-| `SaveProfile(Profile) error` | Salva apelido, plataforma, mapa, zona morta |
+| `SaveProfile(Profile) error` | Salva apelido, cor, plataforma, mapa, zona morta |
 | `ForgetProfile(key)` | Apaga um perfil |
 | `ListProfiles() []Profile` | Perfis conhecidos, inclusive de dispositivos desconectados |
 | `TesterStatus()` / `SetXInputSlot(deviceID, slot)` | Situação da leitura ao vivo e slot XInput de cada controle |
-| `Settings()` / `SetAutostart(bool)` / `SetPopupOnChange(bool)` | Preferências |
+| `GetSettings()` / `SetAutostart(bool)` / `SetPopupOnChange(bool)` | Preferências |
+| `SetOverlay(bool)` / `SetOverlayCorner(canto)` / `SetOverlayInputs(bool)` | Overlay |
+| `OpenWindowsTool(nome)` | Abre as telas de Bluetooth e de controles do Windows (ajuda) |
+| `SetDebug(bool)` / `OpenLogFolder()` | Gravação de botões |
 | `SteamStatus()` / `SteamPreview(deviceID)` / `ApplyToSteam(deviceID)` | Integração com a Steam (3.7) |
 
 Eventos: `device:connected`, `device:disconnected`, `devices:changed`, `tester:state`, `tester:status`,
-`steam:applied`, `steam:error`.
+`profiles:changed`, `settings:changed`, `debug:event`, `debug:summary`, `steam:applied`, `steam:error`.
 
 ### 3.7 Integração com a Steam
 

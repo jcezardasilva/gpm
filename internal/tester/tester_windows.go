@@ -29,6 +29,7 @@ type State struct {
 // Sink receives states (only when changed, at most ~60 Hz) and fatal errors.
 type Sink struct {
 	OnState func(State)
+	OnRaw   func(State) // optional: every reading, not rate-limited; must be quick
 	OnError func(error)
 }
 
@@ -60,6 +61,9 @@ type throttle struct {
 }
 
 func (t *throttle) push(s State) {
+	if t.sink.OnRaw != nil {
+		t.sink.OnRaw(s)
+	}
 	if reflect.DeepEqual(s, t.last) {
 		t.pending = nil // back to what the GUI already shows
 		return
@@ -188,6 +192,15 @@ var xinputButtons = []struct {
 	{0x1000, "xi:a"}, {0x2000, "xi:b"}, {0x4000, "xi:x"}, {0x8000, "xi:y"},
 	{0x0100, "xi:lb"}, {0x0200, "xi:rb"}, {0x0020, "xi:back"}, {0x0010, "xi:start"},
 	{0x0040, "xi:ls"}, {0x0080, "xi:rs"},
+}
+
+// XInputButtonNames lists the buttons XInput reports.
+func XInputButtonNames() []string {
+	out := make([]string, len(xinputButtons))
+	for i, b := range xinputButtons {
+		out[i] = b.name
+	}
+	return out
 }
 
 func xinputGet(slot int) (xinputState, bool) {

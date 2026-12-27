@@ -26,6 +26,7 @@
       </div>
       <ul id="connected" class="device-list"></ul>
       <p id="no-devices" class="empty">Nenhum controle conectado.<br>Conecte por USB ou Bluetooth.</p>
+      <button class="link" data-not-found>Meu controle não foi encontrado</button>
     </section>
 
     <section>
@@ -34,8 +35,23 @@
     </section>
 
     <footer class="settings">
+      <label class="switch"><input type="checkbox" id="opt-overlay"><span></span> Overlay na tela</label>
+      <div id="overlay-options" class="sub-settings" hidden>
+        <label class="field">Posição
+          <select id="opt-corner">
+            <option value="top-left">Superior esquerda</option>
+            <option value="top-right">Superior direita</option>
+            <option value="bottom-left">Inferior esquerda</option>
+            <option value="bottom-right">Inferior direita</option>
+          </select>
+        </label>
+        <label class="switch" title="Desligue em partidas locais para ninguém ver o que o adversário aperta"><input type="checkbox" id="opt-inputs"><span></span> Mostrar botões apertados</label>
+        <label class="switch" title="Grava num arquivo cada botão apertado e aponta possíveis falhas"><input type="checkbox" id="opt-debug"><span></span> Modo debug (gravar botões)</label>
+        <button id="open-logs" class="btn ghost small">Abrir pasta de logs</button>
+      </div>
       <label class="switch"><input type="checkbox" id="opt-popup"><span></span> Abrir janela ao conectar</label>
       <label class="switch"><input type="checkbox" id="opt-autostart"><span></span> Iniciar com o Windows</label>
+      <button id="open-help" class="btn ghost small">Ajuda</button>
     </footer>
   </aside>
 
@@ -51,8 +67,84 @@
       <div id="tiles" class="tiles"></div>
       <div id="placeholder" class="placeholder">
         <p>Conecte um controle por USB ou Bluetooth para vê-lo aqui.</p>
+        <button class="btn" data-not-found>Meu controle não foi encontrado</button>
       </div>
     </div>
+
+    <article id="help" class="help" hidden>
+      <button id="h-back" class="btn ghost small back">← Todos os controles</button>
+      <h2>Ajuda</h2>
+
+      <section>
+        <h3>Como o GPM reconhece um controle</h3>
+        <p>O Windows avisa o GPM quando um controle é conectado ou desconectado. O GPM então descobre qual é o modelo e escolhe como ler os botões.</p>
+
+        <h4>Conexões aceitas</h4>
+        <ul>
+          <li><b>USB</b>, com cabo ou adaptador sem fio.</li>
+          <li><b>Bluetooth</b>, clássico ou LE, com o controle já pareado no Windows.</li>
+        </ul>
+
+        <h4>Tipos de controle</h4>
+        <ul>
+          <li><b>XInput:</b> controles Xbox e compatíveis. O Windows aceita até 4 ao mesmo tempo e não informa o botão Guia/Home.</li>
+          <li><b>HID:</b> os demais, como PlayStation, Nintendo, arcades e controles genéricos. O próprio controle descreve seus botões, então modelos desconhecidos costumam funcionar.</li>
+        </ul>
+
+        <h4>Plataforma</h4>
+        <p>O GPM procura o modelo numa lista de controles conhecidos. Se não achar, usa o fabricante; sem isso, o controle aparece como Xbox (se for XInput) ou Genérico. Controles arcade não são detectados como Arcade: escolha a plataforma em <b>Configurar → Perfil</b>.</p>
+
+        <h4>Configuração salva</h4>
+        <p>O GPM lembra cada controle pelo modelo e número de série. Controles iguais sem número de série compartilham apelido, cor e mapa de botões. Controles com vários modos, como os da 8BitDo, podem aparecer como um controle diferente em cada modo.</p>
+      </section>
+
+      <section id="h-not-found" tabindex="-1">
+        <h3>Meu controle não foi encontrado</h3>
+        <div class="found">
+          <p>Conectados agora: <b id="h-connected"></b></p>
+          <button id="h-rescan" class="btn primary">Procurar novamente</button>
+        </div>
+
+        <h4>1. Veja se o Windows reconhece o controle</h4>
+        <p>Abra a lista de controles do Windows. Se o seu não estiver lá, o problema está na conexão: siga os passos 2 ou 3. Se estiver, clique em <b>Procurar novamente</b> e veja o passo 4.</p>
+        <button class="btn small" data-tool="controllers">Abrir controles do Windows</button>
+
+        <h4>2. Conexão por USB</h4>
+        <ul>
+          <li>Troque o cabo. Muitos cabos só carregam e não transmitem dados.</li>
+          <li>Use outra porta USB, direto no computador, sem hub.</li>
+          <li>Se for sem fio com adaptador, confira a bateria e refaça o pareamento com o adaptador.</li>
+        </ul>
+
+        <h4>3. Conexão por Bluetooth</h4>
+        <p>Coloque o controle em modo de pareamento e adicione-o nas configurações do Windows:</p>
+        <ul>
+          <li><b>Xbox:</b> segure o botão de emparelhar, no topo, até o logotipo piscar rápido. Modelos antigos do Xbox One não têm Bluetooth.</li>
+          <li><b>DualShock 4:</b> segure Share e PS até a luz piscar.</li>
+          <li><b>DualSense:</b> segure Create e PS até a luz piscar.</li>
+          <li><b>Switch Pro:</b> segure o botão de sincronizar, no topo.</li>
+          <li><b>Outros:</b> consulte o manual do controle.</li>
+        </ul>
+        <p>Se ele já estava pareado e não conecta, remova-o da lista do Windows e pareie de novo.</p>
+        <button class="btn small" data-tool="bluetooth">Abrir configurações de Bluetooth</button>
+
+        <h4>4. O Windows reconhece, mas o GPM não</h4>
+        <ul>
+          <li>Alguns controles têm um modo que imita teclado ou mouse. Troque para o modo XInput, DirectInput ou PC.</li>
+          <li>Programas como HidHide e DS4Windows podem esconder o controle dos outros aplicativos. Feche-os ou libere o GPM neles.</li>
+          <li>Desconecte e conecte o controle de novo.</li>
+        </ul>
+
+        <h4>5. O controle aparece, mas os botões não respondem</h4>
+        <ul>
+          <li><b>Wii Remote e Joy-Con por Bluetooth:</b> são identificados, mas o GPM ainda não lê todos os botões.</li>
+          <li><b>Vários controles Xbox:</b> o cartão pode estar com o slot de outro controle. Troque o slot no próprio cartão.</li>
+          <li><b>Aviso de uso exclusivo:</b> outro programa está usando o controle. Feche-o; o GPM tenta de novo sozinho.</li>
+          <li><b>Botão errado no desenho:</b> ajuste em <b>Configurar → Mapa de botões</b>.</li>
+          <li><b>Só alguns botões falham:</b> ligue o overlay e o <b>Modo debug</b> para gravar os botões e ver o resumo de possíveis defeitos.</li>
+        </ul>
+      </section>
+    </article>
 
     <div id="panel" hidden>
       <button id="back" class="btn ghost small back">← Todos os controles</button>
@@ -132,6 +224,12 @@
           <label class="field">Plataforma
             <select id="f-platform"></select>
           </label>
+          <div class="field">Cor
+            <div class="colors">
+              <div id="f-swatches" class="swatches"></div>
+              <input id="f-color" type="color" title="Outra cor" aria-label="Outra cor">
+            </div>
+          </div>
           <label class="field">Zona morta <output id="f-deadzone-out"></output>
             <input id="f-deadzone" type="range" min="0" max="0.3" step="0.01">
           </label>

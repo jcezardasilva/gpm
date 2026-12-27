@@ -1,7 +1,7 @@
 // GPM frontend — plain ES module, talks to Go through the Wails runtime.
-import { LAYOUTS, LAYOUT_ORDER, layoutForPlatform, renderPad, layoutButtons } from "./layouts.js";
+import { LAYOUTS, LAYOUT_ORDER, renderPad, layoutButtons } from "./layouts.js";
+import { call, colorOf, defaultMap, displayName, el, IDLE, layoutOf, mapOf, padSvg, paintPad, platformOf, tintPad } from "./shared.js";
 
-const call = (method, ...args) => wails.Call.ByName(`main.GPMService.${method}`, ...args);
 const $ = (id) => document.getElementById(id);
 
 const LOGICAL = [
@@ -16,17 +16,6 @@ const LOGICAL_NAMES = {
   home: "Home / Guia", dpad_up: "Direcional ↑", dpad_down: "Direcional ↓",
   dpad_left: "Direcional ←", dpad_right: "Direcional →",
 };
-const XINPUT_DEFAULT = {
-  "xi:a": "south", "xi:b": "east", "xi:x": "west", "xi:y": "north",
-  "xi:lb": "l1", "xi:rb": "r1", "xi:back": "select", "xi:start": "start",
-  "xi:ls": "l3", "xi:rs": "r3",
-};
-// Common DirectInput layout of DualShock 4 / DualSense over HID.
-const PLAYSTATION_DEFAULT = {
-  "btn:1": "west", "btn:2": "south", "btn:3": "east", "btn:4": "north",
-  "btn:5": "l1", "btn:6": "r1", "btn:7": "l2", "btn:8": "r2",
-  "btn:9": "select", "btn:10": "start", "btn:11": "l3", "btn:12": "r3", "btn:13": "home",
-};
 const BUS_LABEL = { usb: "USB", bluetooth: "Bluetooth", ble: "Bluetooth LE", unknown: "Desconhecido" };
 
 const state = {
@@ -34,6 +23,7 @@ const state = {
   profiles: [],
   platforms: [],
   selectedId: null,   // controller open in the mapping panel; null = mosaic
+  help: false,        // help open in place of the mosaic
   draft: null,        // profile being edited
   dirty: false,
   mappingLogical: null,
@@ -45,30 +35,7 @@ const state = {
 // ---- helpers ----------------------------------------------------------------
 
 const selected = () => state.devices.find((d) => d.id === state.selectedId);
-const platformInfo = (id) => state.platforms.find((p) => p.id === id) || state.platforms.at(-1);
-const displayName = (d) => d.profile?.alias || d.name;
-const colorOf = (platform) => `var(--${platform || "generic"})`;
-const layoutOf = (p) => (p.layout && LAYOUTS[p.layout] ? p.layout : layoutForPlatform(p.platform));
-
-// The saved map, or the usual one for this kind of controller if there is none.
-function mapOf(d, profile) {
-  const map = profile.buttonMap;
-  return map && Object.keys(map).length ? map : defaultMap(d);
-}
-
-function defaultMap(d) {
-  if (d.api === "xinput") return { ...XINPUT_DEFAULT };
-  if (d.platform === "playstation") return { ...PLAYSTATION_DEFAULT };
-  return {};
-}
-
-function el(tag, props = {}, ...children) {
-  const e = document.createElement(tag);
-  Object.assign(e, props);
-  for (const c of children) e.append(c);
-  return e;
-}
-
+const platformInfo = (id) => platformOf(state.platforms, id);
 function toast(title, sub, off = false) {
   const t = el("div", { className: `toast${off ? " off" : ""}` }, el("b", { textContent: title }), el("span", { textContent: sub }));
   $("toasts").append(t);
@@ -86,7 +53,7 @@ function renderLists() {
       el("div", {}, el("div", { className: "title", textContent: displayName(d) }),
         el("div", { className: "sub", textContent: platformInfo(d.profile.platform)?.name ?? "" })),
       el("span", { className: "bus", textContent: BUS_LABEL[d.bus] ?? d.bus }));
-    li.querySelector(".dot").style.background = colorOf(d.profile.platform);
+    li.querySelector(".dot").style.background = colorOf(d.profile);
     li.onclick = () => showInMosaic(d.id);
     ul.append(li);
   }
@@ -102,7 +69,7 @@ function renderLists() {
       el("div", {}, el("div", { className: "title", textContent: p.alias || p.name || p.key }),
         el("div", { className: "sub", textContent: `visto em ${seen}` })),
       el("span"));
-    li.querySelector(".dot").style.background = colorOf(p.platform);
+    li.querySelector(".dot").style.background = colorOf(p);
     known.append(li);
   }
 }
@@ -111,6 +78,7 @@ function render() {
   renderLists();
   renderMosaic();
   renderPanel();
+  renderHelp();
 }
 
 // ---- mosaic -----------------------------------------------------------------
@@ -118,7 +86,7 @@ function render() {
 const tiles = new Map(); // device id -> { root, svg, pressed, error, slot }
 
 function renderMosaic() {
-  const open = !!selected();
+  const open = !!selected() || state.help;
   $("mosaic").hidden = open;
   $("placeholder").hidden = state.devices.length > 0;
   $("tiles").hidden = state.devices.length === 0;
@@ -136,19 +104,14 @@ function renderMosaic() {
 function buildTile(d) {
   const p = d.profile;
   const plat = platformInfo(p.platform);
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 400 240");
-  svg.setAttribute("class", "pad");
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", `Estado de ${displayName(d)}`);
-  renderPad(svg, layoutOf(p), plat.faces);
+  const svg = padSvg(d, state.platforms);
 
   const slot = d.api === "xinput" ? slotSelect(d.id) : null;
   const pressed = el("span", { className: "tile-pressed mono", textContent: "—" });
   const error = el("p", { className: "error", hidden: true });
-  const map = el("button", { className: "btn small", textContent: "Mapear botões", onclick: () => openPanel(d.id) });
+  const map = el("button", { className: "btn small", textContent: "Configurar", onclick: () => openPanel(d.id) });
   const dot = el("span", { className: "dot" });
-  dot.style.background = colorOf(p.platform);
+  dot.style.background = colorOf(p);
 
   const root = el("article", { className: "tile" },
     el("header", {}, dot,
@@ -216,7 +179,7 @@ function renderPanel() {
   $("d-name").textContent = p.alias || d.name;
   const plat = platformInfo(p.platform);
   $("d-platform").textContent = plat.name;
-  $("d-platform").style.background = colorOf(p.platform);
+  $("d-platform").style.background = colorOf(p);
   $("d-bus").textContent = BUS_LABEL[d.bus] ?? d.bus;
   $("d-api").textContent = d.api === "xinput" ? "XInput" : "HID";
   $("d-ids").textContent = `${d.vid}:${d.pid}`;
@@ -225,6 +188,7 @@ function renderPanel() {
 
   $("f-alias").value = p.alias ?? "";
   $("f-platform").value = p.platform;
+  renderColor();
   $("f-deadzone").value = p.deadzone;
   $("f-deadzone-out").textContent = `${Math.round(p.deadzone * 100)}%`;
   $("f-inverty").checked = !!p.invertY;
@@ -237,9 +201,34 @@ function renderPanel() {
   paintStatus(d.id);
 }
 
+const SWATCHES = ["#ff5a5a", "#ff9f43", "#ffd93b", "#3ecf5a", "#2ed3c6", "#4f9dff", "#a06bff", "#ff6bcb"];
+
+function renderColor() {
+  const color = state.draft.color ?? "";
+  const swatch = (c, label) => {
+    const b = el("button", { type: "button", className: "swatch", title: label, ariaLabel: label, ariaPressed: String(c === color) });
+    b.style.background = c || colorOf({ platform: state.draft.platform });
+    if (!c) b.textContent = "A";
+    b.onclick = () => setColor(c);
+    return b;
+  };
+  $("f-swatches").replaceChildren(swatch("", "Automática (cor da plataforma)"), ...SWATCHES.map((c) => swatch(c, c)));
+  $("f-color").value = color || getComputedStyle(document.documentElement).getPropertyValue(`--${state.draft.platform || "generic"}`).trim();
+  $("f-color").classList.toggle("chosen", !!color && !SWATCHES.includes(color));
+}
+
+function setColor(color) {
+  state.draft.color = color;
+  markDirty();
+  renderColor();
+  tintPad($("pad"), state.draft);
+  $("d-platform").style.background = colorOf(state.draft);
+}
+
 function renderPadView() {
   const p = state.draft;
   renderPad($("pad"), layoutOf(p), platformInfo(p.platform).faces);
+  tintPad($("pad"), p);
   paintPanel();
 }
 
@@ -282,24 +271,7 @@ function renderMapping() {
 
 // ---- tester -----------------------------------------------------------------
 
-const HAT_DIRS = { 0: ["dpad_up"], 45: ["dpad_up", "dpad_right"], 90: ["dpad_right"], 135: ["dpad_down", "dpad_right"],
-  180: ["dpad_down"], 225: ["dpad_down", "dpad_left"], 270: ["dpad_left"], 315: ["dpad_up", "dpad_left"] };
 const HAT_TEXT = { "-1": "centro", 0: "↑", 45: "↗", 90: "→", 135: "↘", 180: "↓", 225: "↙", 270: "←", 315: "↖" };
-
-function stickAxes(axes) {
-  if ("LX" in axes) return { l: ["LX", "LY", true], r: ["RX", "RY", true], l2: "LT", r2: "RT" };
-  const hasZRz = "Z" in axes && "Rz" in axes;
-  return hasZRz
-    ? { l: ["X", "Y", false], r: ["Z", "Rz", false], l2: "Rx", r2: "Ry" }
-    : { l: ["X", "Y", false], r: ["Rx", "Ry", false], l2: "Z", r2: "Rz" };
-}
-
-function applyDeadzone(v, dz = 0) {
-  if (Math.abs(v) < dz) return 0;
-  return Math.sign(v) * (Math.abs(v) - dz) / (1 - dz);
-}
-
-const IDLE = { buttons: [], axes: {}, hat: -1 };
 
 function onTesterState(st) {
   state.live.set(st.deviceId, st);
@@ -332,51 +304,6 @@ function schedulePaint(id) {
     }
   });
   toPaint.add(id);
-}
-
-/** Applies a tester state to a drawing; returns the logical buttons that are on. */
-function paintPad(svg, st, profile, map) {
-  const pressed = new Set(st.buttons ?? []);
-  const axes = st.axes ?? {};
-  const sa = stickAxes(axes);
-
-  const logicalOn = new Set([...pressed].map((b) => map[b]).filter(Boolean));
-  const hatDirs = HAT_DIRS[st.hat] ?? [];
-  for (const l of hatDirs) logicalOn.add(l);
-  // Analog triggers count as pressed past half travel (arcade layouts draw them as buttons).
-  const trig = { l2: axes[sa.l2], r2: axes[sa.r2] };
-  for (const [l, v] of Object.entries(trig)) if (v !== undefined && v > 0) logicalOn.add(l);
-
-  for (const s of svg.querySelectorAll("[data-logical]")) s.classList.toggle("on", logicalOn.has(s.dataset.logical));
-
-  for (const f of svg.querySelectorAll("[data-fill]")) {
-    const v = trig[f.dataset.fill];
-    f.setAttribute("width", v === undefined ? 0 : ((v + 1) / 2) * Number(f.dataset.w));
-  }
-
-  const invY = profile.invertY ? -1 : 1;
-  const hatVec = { x: 0, y: 0 };
-  if (hatDirs.includes("dpad_left")) hatVec.x = -1;
-  if (hatDirs.includes("dpad_right")) hatVec.x = 1;
-  if (hatDirs.includes("dpad_up")) hatVec.y = -1;
-  if (hatDirs.includes("dpad_down")) hatVec.y = 1;
-  for (const dot of svg.querySelectorAll("[data-stick]")) {
-    const [ax, ay, yUp] = sa[dot.dataset.stick];
-    let x = applyDeadzone(axes[ax] ?? 0, profile.deadzone);
-    let y = applyDeadzone(axes[ay] ?? 0, profile.deadzone) * (yUp ? -1 : 1) * invY;
-    if (dot.dataset.hat && (hatVec.x || hatVec.y)) {
-      const n = Math.hypot(hatVec.x, hatVec.y);
-      x = hatVec.x / n; y = hatVec.y / n;
-    }
-    const cx = Number(dot.dataset.cx) + x * Number(dot.dataset.travel);
-    const cy = Number(dot.dataset.cy) + y * Number(dot.dataset.travel);
-    dot.setAttribute("cx", cx);
-    dot.setAttribute("cy", cy);
-    const lever = svg.querySelector(`[data-lever="${dot.dataset.stick}"]`);
-    if (lever) { lever.setAttribute("x2", cx); lever.setAttribute("y2", cy); }
-  }
-
-  return logicalOn;
 }
 
 function paintPanel() {
@@ -535,6 +462,7 @@ function loadDraft(d) {
 }
 
 function openPanel(id) {
+  state.help = false;
   state.selectedId = id;
   state.mappingLogical = null;
   loadDraft(selected());
@@ -545,6 +473,10 @@ function openPanel(id) {
 
 /** Returns to the mosaic; false if the user chose to keep editing. */
 function closePanel() {
+  if (state.help) {
+    state.help = false;
+    render();
+  }
   if (!state.selectedId) return true;
   if (state.dirty && !confirm("Descartar alterações não salvas?")) return false;
   state.selectedId = null;
@@ -552,6 +484,34 @@ function closePanel() {
   state.dirty = false;
   render();
   return true;
+}
+
+// ---- help -------------------------------------------------------------------
+
+function openHelp(section) {
+  if (!closePanel()) return;
+  state.help = true;
+  render();
+  $("detail").scrollTop = 0;
+  if (section) {
+    const s = $(section);
+    s.scrollIntoView({ block: "start" });
+    s.focus({ preventScroll: true });
+  }
+}
+
+function renderHelp() {
+  $("help").hidden = !state.help;
+  $("h-connected").textContent = state.devices.length
+    ? state.devices.map(displayName).join(", ")
+    : "nenhum controle";
+}
+
+async function rescan() {
+  const before = new Set(state.devices.map((d) => d.id));
+  await reload(await call("Rescan"));
+  const added = state.devices.filter((d) => !before.has(d.id)).length;
+  if (!added) toast("Busca concluída", "Nenhum controle novo encontrado.", true);
 }
 
 function showInMosaic(id) {
@@ -606,6 +566,7 @@ function bindForm() {
     paintPanel();
   };
   $("f-inverty").onchange = (e) => { state.draft.invertY = e.target.checked; markDirty(); paintPanel(); };
+  $("f-color").oninput = (e) => setColor(e.target.value);
   $("back").onclick = closePanel;
   for (const b of document.querySelectorAll("#arrange button")) b.onclick = () => {
     state.arrange = b.dataset.arrange;
@@ -624,21 +585,98 @@ function bindForm() {
     await reload();
   };
   $("map-reset").onclick = () => { state.draft.buttonMap = defaultMap(selected()); markDirty(); renderMapping(); };
-  $("rescan").onclick = async () => reload(await call("Rescan"));
+  $("rescan").onclick = rescan;
+  $("h-rescan").onclick = rescan;
+  $("open-help").onclick = () => openHelp();
+  $("h-back").onclick = closePanel;
+  for (const b of document.querySelectorAll("[data-not-found]")) b.onclick = () => openHelp("h-not-found");
+  for (const b of document.querySelectorAll("[data-tool]")) b.onclick = async () => {
+    try { await call("OpenWindowsTool", b.dataset.tool); }
+    catch (e) { toast("Não foi possível abrir", e?.message ?? String(e), true); }
+  };
   $("opt-popup").onchange = (e) => call("SetPopupOnChange", e.target.checked);
+  const setting = (method, read) => async (e) => {
+    try { await call(method, read(e.target)); }
+    catch (err) { toast("Não foi possível alterar", err?.message ?? String(err), true); }
+    showSettings(await call("GetSettings"));
+  };
+  $("opt-overlay").onchange = setting("SetOverlay", (t) => t.checked);
+  $("opt-corner").onchange = setting("SetOverlayCorner", (t) => t.value);
+  $("opt-inputs").onchange = setting("SetOverlayInputs", (t) => t.checked);
+  $("opt-debug").onchange = setting("SetDebug", (t) => t.checked);
+  $("open-logs").onclick = openLogs;
   $("opt-autostart").onchange = async (e) => {
     try { await call("SetAutostart", e.target.checked); }
     catch (err) { e.target.checked = !e.target.checked; toast("Não foi possível alterar", err?.message ?? String(err), true); }
   };
 }
 
+function showSettings(v) {
+  $("opt-popup").checked = v.popupOnChange;
+  $("opt-autostart").checked = v.autostart;
+  $("opt-overlay").checked = v.overlay;
+  $("opt-corner").value = v.overlayCorner;
+  $("opt-inputs").checked = v.overlayInputs;
+  $("opt-debug").checked = v.debug;
+  $("overlay-options").hidden = !v.overlay;
+}
+
+async function openLogs() {
+  try { await call("OpenLogFolder"); }
+  catch (e) { toast("Não foi possível abrir a pasta", e?.message ?? String(e), true); }
+}
+
+// ---- debug mode report --------------------------------------------------------
+
+function inputProblems(i) {
+  const out = [];
+  if (i.bounces) out.push(`possível mau contato (${i.bounces}×)`);
+  if (i.short) out.push(`toque curto demais (${i.short}×)`);
+  if (i.held) out.push("ainda pressionado no fim");
+  return out.join(", ");
+}
+
+function showSummary(sum) {
+  const parts = [
+    el("h3", { textContent: "Resumo da gravação" }),
+    el("p", { className: "muted", textContent: `${sum.seconds} s gravados.` }),
+  ];
+  if (sum.error) parts.push(el("p", { className: "error", textContent: `O log pode estar incompleto: ${sum.error}` }));
+  for (const d of sum.devices) {
+    parts.push(el("h4", { textContent: d.name }));
+    if (d.inputs.length) {
+      const rows = d.inputs.map((i) => {
+        const problem = inputProblems(i);
+        return el("tr", { className: problem ? "suspect" : "" },
+          el("td", {}, el("span", { className: "mono", textContent: i.input }), i.label ? ` ${i.label}` : ""),
+          el("td", { textContent: i.presses }),
+          el("td", { textContent: i.maxMs ? `${i.minMs}–${i.maxMs} ms` : "—" }),
+          el("td", { textContent: problem || "ok" }));
+      });
+      parts.push(el("table", { className: "report" },
+        el("thead", {}, el("tr", {}, ...["Entrada", "Toques", "Duração", "Situação"].map((t) => el("th", { textContent: t })))),
+        el("tbody", {}, ...rows)));
+    } else {
+      parts.push(el("p", { className: "muted", textContent: "Nenhum botão registrado." }));
+    }
+    if (d.missing.length) {
+      parts.push(el("p", { className: "missing" },
+        el("b", { textContent: "Sem registro: " }), d.missing.join(", "),
+        el("span", { className: "muted", textContent: " — não apertados, inexistentes neste controle ou com defeito." })));
+    }
+  }
+  parts.push(el("p", { className: "hint mono", textContent: sum.logPath }),
+    el("div", { className: "actions" },
+      el("button", { className: "btn", textContent: "Abrir pasta", onclick: openLogs }),
+      el("button", { className: "btn primary", textContent: "Fechar", onclick: closeDialog })));
+  showDialog(...parts);
+}
+
 async function init() {
   state.platforms = await call("Platforms");
   $("f-platform").replaceChildren(...state.platforms.map((p) => el("option", { value: p.id, textContent: p.name })));
   renderLayoutOptions();
-  const settings = await call("GetSettings");
-  $("opt-popup").checked = settings.popupOnChange;
-  $("opt-autostart").checked = settings.autostart;
+  showSettings(await call("GetSettings"));
   bindForm();
 
   wails.Events.On("devices:changed", serial((e) => reload(e.data)));
@@ -653,7 +691,8 @@ async function init() {
   wails.Events.On("tester:status", (e) => onTesterStatus(e.data));
   wails.Events.On("steam:applied", () => toast("Steam fechada", "Mapeamento gravado de novo. Pode abrir a Steam."));
   wails.Events.On("steam:error", (e) => toast("Erro ao regravar na Steam", e.data, true));
-  wails.Events.On("settings:changed", (e) => { $("opt-autostart").checked = e.data.autostart; });
+  wails.Events.On("settings:changed", (e) => showSettings(e.data));
+  wails.Events.On("debug:summary", (e) => showSummary(e.data));
 
   await reload();
   onTesterStatus(await call("TesterStatus"));

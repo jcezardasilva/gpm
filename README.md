@@ -6,7 +6,12 @@ A janela abre sozinha quando um controle conecta ou desconecta.
 
 Arquitetura e fases: [docs/design.md](docs/design.md).
 
-## Requisitos
+## Download
+
+Baixe o `gpm.exe` na página de [releases](https://github.com/jcezardasilva/gpm/releases). Não precisa
+instalar. O que mudou em cada versão está no [CHANGELOG.md](CHANGELOG.md).
+
+## Requisitos para compilar
 
 - Go 1.26+ (com `GOTOOLCHAIN=auto`, um Go mais antigo baixa a versão certa sozinho)
 - WebView2 Runtime (já vem no Windows 11)
@@ -34,14 +39,28 @@ bin\gpm.exe          # só bandeja; abre ao conectar um controle
 bin\gpm.exe --show   # abre a janela já no início
 ```
 
-Bandeja: **Abrir GPM** · **Iniciar com o Windows** (chave `HKCU\...\Run`, sem admin) · **Sair**.
+Bandeja: **Abrir GPM** · **Overlay na tela** · **Modo debug** · **Iniciar com o Windows** (chave `HKCU\...\Run`, sem admin) · **Sair**.
 Fechar a janela não encerra o app.
 
 A janela mostra um **mosaico** com todos os controles conectados, lidos ao vivo ao mesmo tempo, em
-**Grade** ou **Linha**. **Mapear botões** abre o painel do controle: mapa de botões, layout, apelido,
+**Grade** ou **Linha**. **Configurar** abre o painel do controle: mapa de botões, layout, apelido,
 zona morta e Sync com a Steam.
 
-Os perfis ficam em `%APPDATA%\GPM\profiles.json`.
+Os perfis ficam em `%APPDATA%\GPM\profiles.json`. Cada perfil pode ter uma **cor** própria, usada no
+mosaico e no overlay.
+
+**Ajuda**: na barra lateral, explica como os controles são reconhecidos. *Meu controle não foi
+encontrado* leva ao guia de solução de problemas.
+
+**Overlay**: mostra num canto da tela os controles conectados, sem receber cliques nem foco. Não
+aparece sobre jogos em tela cheia exclusiva; use janela sem bordas.
+
+Em partidas locais, desligue **Mostrar botões apertados** para que ninguém veja o que o adversário
+aperta; o log do modo debug também some do overlay, mas a gravação continua.
+
+**Modo debug** (com o overlay ligado): grava cada botão apertado em `%APPDATA%\GPM\logs`, num CSV que
+abre no Excel, e um resumo em `.txt`. Aponta possível mau contato (o botão solta e volta em até
+20 ms), toques com menos de 10 ms, botões presos e botões sem nenhum registro.
 
 **Sync com a Steam** (controles HID): salve o perfil e clique no botão com o ícone da Steam (*Sync*). O GPM grava
 o mapa de botões em `Steam\config\config.vdf` (`SDL_GamepadBind`), com backup em
@@ -65,6 +84,8 @@ service.go              GPMService: API para a UI (main.GPMService.*)
 internal/devices        enumeração e notificações (cfgmgr32), tabela VID/PID → plataforma
 internal/hid            hid.dll: atributos, capacidades, decodificação de relatórios
 internal/tester         leitura ao vivo HID (overlapped) e XInput
+internal/inputlog       gravação dos botões e detecção de falhas (modo debug)
+overlay.go              janela de overlay e modo debug
 internal/profiles       armazenamento JSON atômico
 frontend/               HTML/CSS/JS puro, embutido no binário
 cmd/gpm-probe           ferramenta de console

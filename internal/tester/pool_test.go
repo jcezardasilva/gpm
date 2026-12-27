@@ -19,7 +19,7 @@ type fakePool struct {
 
 func newFakePool(targets ...Target) *fakePool {
 	f := &fakePool{targets: targets, live: make([]bool, 4), sinks: map[string]Sink{}, starts: map[string]int{}}
-	f.Pool = NewPool(func() []Target { return f.targets }, nil, nil)
+	f.Pool = NewPool(func() []Target { return f.targets }, nil, nil, nil)
 	start := func(id string, sink Sink) (*Session, error) {
 		f.sinks[id] = sink
 		f.starts[id]++

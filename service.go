@@ -3,8 +3,10 @@ package main
 import (
 	"errors"
 	"log/slog"
+	"regexp"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -23,8 +25,12 @@ type DeviceView struct {
 
 // SettingsView is what the settings panel shows.
 type SettingsView struct {
-	Autostart     bool `json:"autostart"`
-	PopupOnChange bool `json:"popupOnChange"`
+	Autostart     bool   `json:"autostart"`
+	PopupOnChange bool   `json:"popupOnChange"`
+	Overlay       bool   `json:"overlay"`
+	OverlayCorner string `json:"overlayCorner"`
+	Debug         bool   `json:"debug"`         // recording the pressed buttons
+	OverlayInputs bool   `json:"overlayInputs"` // the overlay shows the pressed buttons
 }
 
 // GPMService is bound to the frontend (methods are callable as main.GPMService.X).
@@ -39,7 +45,10 @@ type GPMService struct {
 	mu      sync.Mutex
 	newKeys map[string]bool // profiles created during this session
 
-	steam steamSync
+	steam   steamSync
+	overlay overlay
+
+	onSettings func(SettingsView) // keeps the tray menu in step
 }
 
 // ---- lifecycle --------------------------------------------------------------
@@ -60,6 +69,7 @@ func (s *GPMService) startWatching() error {
 func (s *GPMService) newTesters() *tester.Pool {
 	return tester.NewPool(s.testerTargets,
 		func(st tester.State) { s.app.Event.Emit("tester:state", st) },
+		s.recordRaw,
 		func(list []tester.Status) { s.app.Event.Emit("tester:status", list) })
 }
 
@@ -76,6 +86,7 @@ func (s *GPMService) testerTargets() []tester.Target {
 func (s *GPMService) shutdown() {
 	s.stopSteamSync()
 	s.testers.Close()
+	s.stopDebug()
 	if s.watcher != nil {
 		s.watcher.Stop()
 	}
@@ -85,9 +96,15 @@ func (s *GPMService) onDevicesChanged(ch devices.Change) {
 	for _, d := range ch.Added {
 		v := s.remember(d)
 		s.app.Event.Emit("device:connected", v)
+		if rec := s.overlay.recorder.Load(); rec != nil {
+			rec.Add(s.logDevice(v), time.Now())
+		}
 	}
 	for _, d := range ch.Removed {
 		s.app.Event.Emit("device:disconnected", s.view(d))
+		if rec := s.overlay.recorder.Load(); rec != nil {
+			rec.Remove(d.ID, time.Now())
+		}
 	}
 	s.app.Event.Emit("devices:changed", s.ListDevices())
 	s.testers.Refresh()
@@ -140,7 +157,8 @@ func (s *GPMService) showWindow(focusDeviceID string) {
 	if s.window == nil {
 		return
 	}
-	s.testers.SetActive(true)
+	s.overlay.mainVisible.Store(true)
+	s.updateReading()
 	s.window.Show()
 	s.window.Restore()
 	s.window.Focus()
@@ -177,11 +195,26 @@ func (s *GPMService) SaveProfile(p profiles.Profile) error {
 	if p.Deadzone < 0 || p.Deadzone > 0.5 {
 		return errors.New("zona morta deve estar entre 0 e 0,5")
 	}
-	return s.store.Put(p)
+	if p.Color != "" && !colorRe.MatchString(p.Color) {
+		return errors.New("cor inválida")
+	}
+	if err := s.store.Put(p); err != nil {
+		return err
+	}
+	s.app.Event.Emit("profiles:changed", nil)
+	return nil
 }
 
+var colorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
 // ForgetProfile deletes a remembered device.
-func (s *GPMService) ForgetProfile(key string) error { return s.store.Delete(key) }
+func (s *GPMService) ForgetProfile(key string) error {
+	if err := s.store.Delete(key); err != nil {
+		return err
+	}
+	s.app.Event.Emit("profiles:changed", nil)
+	return nil
+}
 
 // Rescan forces a new enumeration.
 func (s *GPMService) Rescan() []DeviceView {
@@ -207,7 +240,15 @@ func (s *GPMService) GetSettings() SettingsView {
 	if err != nil {
 		slog.Warn("autostart status", "err", err)
 	}
-	return SettingsView{Autostart: st.Enabled, PopupOnChange: s.store.Settings().PopupOnChange}
+	p := s.store.Settings()
+	if p.OverlayCorner == "" {
+		p.OverlayCorner = defaultCorner
+	}
+	return SettingsView{
+		Autostart: st.Enabled, PopupOnChange: p.PopupOnChange,
+		Overlay: p.Overlay, OverlayCorner: p.OverlayCorner, OverlayInputs: !p.OverlayHideInputs,
+		Debug: s.overlay.recorder.Load() != nil,
+	}
 }
 
 // SetAutostart enables or disables launching at login (tray only).
