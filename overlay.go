@@ -24,18 +24,20 @@ import (
 const (
 	overlayWidth, overlayHeight, overlayMargin = 340, 460, 12
 
-	hwndTopmost      = ^uintptr(0) // -1
-	swpNoSize        = 0x0001
-	swpNoMove        = 0x0002
-	swpNoActivate    = 0x0010
-	wsExTopmost      = 0x00000008
-	wsExTransparent  = 0x00000020 // clicks go to the window below
-	wsExToolWindow   = 0x00000080 // not on the taskbar or Alt+Tab
-	wsExLayered      = 0x00080000
-	wsExNoActivate   = 0x08000000 // never takes the focus from a game
-	defaultCorner    = "top-right"
-	overlayExStyle   = wsExTopmost | wsExTransparent | wsExToolWindow | wsExLayered | wsExNoActivate
-	overlayWindowURL = "/overlay.html"
+	hwndTopmost     = ^uintptr(0) // -1
+	swpNoSize       = 0x0001
+	swpNoMove       = 0x0002
+	swpNoActivate   = 0x0010
+	wsExTopmost     = 0x00000008
+	wsExTransparent = 0x00000020 // clicks go to the window below
+	wsExToolWindow  = 0x00000080 // not on the taskbar or Alt+Tab
+	wsExLayered     = 0x00080000
+	wsExNoActivate  = 0x08000000 // never takes the focus from a game
+	// Without it, an opaque white surface shows behind the transparent page.
+	wsExNoRedirectionBitmap = 0x00200000
+	defaultCorner           = "top-right"
+	overlayExStyle          = wsExTopmost | wsExTransparent | wsExToolWindow | wsExLayered | wsExNoActivate | wsExNoRedirectionBitmap
+	overlayWindowURL        = "/overlay.html"
 )
 
 var (

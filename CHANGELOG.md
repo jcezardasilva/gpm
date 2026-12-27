@@ -4,6 +4,12 @@ As mudanças importantes do GPM ficam registradas aqui. O formato segue o
 [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões seguem o
 [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.1] - 2026-12-27
+
+### Corrigido
+
+- O overlay tinha um fundo branco que cobria parte da tela; agora só os cartões aparecem.
+
 ## [0.1.0] - 2026-12-27
 
 Primeira versão publicada.
@@ -31,4 +37,5 @@ Primeira versão publicada.
 - Wii Remote e Joy-Con por Bluetooth são identificados, mas a leitura é incompleta.
 - Controles iguais sem número de série compartilham o mesmo perfil.
 
+[0.1.1]: https://github.com/jcezardasilva/gpm/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/jcezardasilva/gpm/releases/tag/v0.1.0
