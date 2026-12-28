@@ -308,6 +308,20 @@ Não há servidor nem conta: o perfil inteiro cabe no que é enviado.
   download.
 - **Publicação.** `.github/workflows/release.yml`, ao receber uma tag `vX.Y.Z`.
 
+### 3.11 Microsoft Store (`msix/`, `internal/msix`)
+
+- **Por quê.** O Defender apagava o `gpm.exe` (`Behavior:Win32/Persistence.A!ml`) quando ele ativava o início com o
+  Windows, porque o arquivo não tem assinatura Authenticode. A Store assina o pacote de graça.
+- **Pacote.** `msix/build.ps1` compila e monta `bin/GPM-X.Y.Z.msix` com `gpm.exe` e `gpm-mcp.exe`. A identidade vem de
+  `msix/store.json` (Partner Center > Product identity). O workflow *Store package* faz o mesmo no GitHub.
+- **Versão.** A Store recusa versões que começam com 0 e reserva o quarto número: `1.0.0` vira `1.0.0.0`.
+- **Dados.** O Windows redireciona o que um pacote cria em `%APPDATA%`, e outros programas não enxergam. Por isso os dados
+  ficam em `%LOCALAPPDATA%\Packages\<família>\LocalState`. Desinstalar o pacote apaga essa pasta.
+- **Início com o Windows.** `StartupTask` do manifesto, no lugar da chave `Run`. Se a pessoa desativar no Windows, só ela
+  pode reativar, também lá. Aberto no login, o app fica na bandeja; aberto pela pessoa, mostra a janela.
+- **Atualizações.** O atualizador próprio (3.10) fica desligado.
+- **Teste local.** `msix\build.ps1 -Version 1.0.0 -Dev -Install`, com o modo de desenvolvedor do Windows ativo.
+
 ## 4. Fases
 
 1. **MVP (este esqueleto)**: detecção, identificação, perfis, testador, bandeja, autostart.

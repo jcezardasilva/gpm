@@ -31,6 +31,10 @@ Essas compilações são "de desenvolvimento" e não procuram atualizações. Pa
 `[Não lançado]` do CHANGELOG para `[X.Y.Z] - data` e envie a tag `vX.Y.Z`: o GitHub Actions testa, compila, assina e
 publica. Antes da primeira vez, crie o segredo `GPM_SIGNING_KEY` (veja 3.10 em [docs/design.md](docs/design.md)).
 
+Para o pacote da Microsoft Store, preencha `msix/store.json` com os dados do Partner Center e rode
+`msix\build.ps1 -Version X.Y.Z` (requer o Windows SDK) ou o workflow *Store package* no GitHub. Detalhes em
+[docs/design.md](docs/design.md), seção 3.11.
+
 O ícone do `.exe` vem de `rsrc_windows_amd64.syso`. Para mudar a marca, edite `assets/brand/build.py` e rode:
 
 ```powershell
@@ -98,6 +102,10 @@ juntos, porque o `gpm.exe` 0.1.1 e anteriores não enxerga essas mudanças e pod
 ```powershell
 claude mcp add gpm -- C:\caminho\gpm-mcp.exe
 ```
+
+Na versão da Microsoft Store, o servidor já vem instalado em
+`%LOCALAPPDATA%\Microsoft\WindowsApps\gpm-mcp.exe`. Use esse, porque um `gpm-mcp.exe` baixado à parte enxerga só os
+perfis da versão portátil.
 
 Em clientes configurados por JSON:
 

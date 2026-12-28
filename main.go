@@ -15,6 +15,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 	"github.com/wailsapp/wails/v3/pkg/updater"
 
+	"gpm/internal/msix"
 	"gpm/internal/profiles"
 )
 
@@ -33,6 +34,14 @@ func main() {
 
 	show := flag.Bool("show", false, "open the window at startup")
 	flag.Parse()
+	if msix.Packaged() {
+		// Its Start menu entry has no --show: only the login opens it hidden.
+		atLogin, err := msix.StartedWithWindows()
+		if err != nil {
+			slog.Warn("activation", "err", err)
+		}
+		*show = *show || !atLogin
+	}
 
 	path, err := profiles.DefaultPath()
 	if err != nil {
@@ -145,6 +154,7 @@ func main() {
 	})
 	updateItem := menu.Add("Procurar atualizações")
 	updateItem.SetEnabled(svc.GetUpdate().Supported)
+	updateItem.SetHidden(svc.GetUpdate().Store)
 	updateItem.OnClick(func(*application.Context) {
 		svc.showWindow("")
 		app.Event.Emit("ui:show-updates", nil)

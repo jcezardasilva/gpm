@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -17,6 +16,7 @@ import (
 	"gpm/internal/devices"
 	"gpm/internal/hid"
 	"gpm/internal/inputlog"
+	"gpm/internal/msix"
 	"gpm/internal/profiles"
 	"gpm/internal/tester"
 )
@@ -107,11 +107,11 @@ func Record(rec *inputlog.Recorder, st tester.State) {
 
 // LogDir is the folder of the button recordings.
 func LogDir() (string, error) {
-	dir, err := os.UserConfigDir()
+	dir, err := msix.DataDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "GPM", "logs"), nil
+	return filepath.Join(dir, "logs"), nil
 }
 
 // LogDevice lists the inputs worth checking: the mapped ones, or everything

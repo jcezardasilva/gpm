@@ -10,6 +10,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"gpm/internal/msix"
 )
 
 // Profile is the remembered configuration of one physical controller.
@@ -82,13 +84,44 @@ func emptyFile() fileFormat {
 	}
 }
 
-// DefaultPath returns %APPDATA%\GPM\profiles.json.
+// DefaultPath returns %APPDATA%\GPM\profiles.json, or the equivalent in the
+// Microsoft Store version, which starts with a copy of the portable one's.
 func DefaultPath() (string, error) {
-	dir, err := os.UserConfigDir()
+	dir, err := msix.DataDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "GPM", "profiles.json"), nil
+	path := filepath.Join(dir, "profiles.json")
+	if msix.Packaged() {
+		old, err := msix.PortableDir()
+		if err != nil {
+			return "", err
+		}
+		if err := importFile(filepath.Join(old, "profiles.json"), path); err != nil {
+			return "", err
+		}
+	}
+	return path, nil
+}
+
+// importFile copies the profiles of another version, unless there are some.
+func importFile(from, to string) error {
+	unlock, err := lockFile(to + ".lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if _, err := os.Stat(to); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	b, err := os.ReadFile(from)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(to, b, 0o644)
 }
 
 var errCorrupt = errors.New("profiles file is corrupt")

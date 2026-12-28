@@ -12,6 +12,7 @@ import (
 
 	"gpm/internal/core"
 	"gpm/internal/devices"
+	"gpm/internal/msix"
 	"gpm/internal/profiles"
 	"gpm/internal/tester"
 )
@@ -264,7 +265,7 @@ func (s *GPMService) SetXInputSlot(deviceID string, slot int) error {
 
 // GetSettings returns the preferences.
 func (s *GPMService) GetSettings() SettingsView {
-	st, err := s.app.Autostart.Status()
+	autostart, err := s.autostart()
 	if err != nil {
 		slog.Warn("autostart status", "err", err)
 	}
@@ -273,15 +274,26 @@ func (s *GPMService) GetSettings() SettingsView {
 		p.OverlayCorner = core.DefaultCorner
 	}
 	return SettingsView{
-		Autostart: st.Enabled, PopupOnChange: p.PopupOnChange,
+		Autostart: autostart, PopupOnChange: p.PopupOnChange,
 		Overlay: p.Overlay, OverlayCorner: p.OverlayCorner, OverlayInputs: !p.OverlayHideInputs,
 		Debug: s.overlay.recorder.Load() != nil, CustomTitleBar: p.CustomTitleBar,
 		ColorDrawings: !p.PlainDrawings,
 	}
 }
 
+func (s *GPMService) autostart() (bool, error) {
+	if msix.Packaged() {
+		return msix.Autostart()
+	}
+	st, err := s.app.Autostart.Status()
+	return st.Enabled, err
+}
+
 // SetAutostart enables or disables launching at login (tray only).
 func (s *GPMService) SetAutostart(on bool) error {
+	if msix.Packaged() {
+		return msix.SetAutostart(on)
+	}
 	if on {
 		return s.app.Autostart.Enable() // HKCU\...\Run, no admin needed
 	}

@@ -1,0 +1,39 @@
+name: Store package
+
+# Builds the .msix to upload in Partner Center. It is not signed (the Store
+# does it), so it is kept as an artifact and not in the public release.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versão já publicada, sem o v (ex.: 1.0.0)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/v${{ inputs.version }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Test
+        shell: bash
+        run: go vet ./... && go test ./...
+      - name: Package
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: ./msix/build.ps1 -Version $env:VERSION
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: GPM-${{ inputs.version }}-store
+          path: bin/GPM-*.msix
+          if-no-files-found: error

@@ -13,6 +13,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/updater"
 
+	"gpm/internal/msix"
 	"gpm/internal/profiles"
 	"gpm/internal/update"
 )
@@ -34,7 +35,8 @@ const (
 // UpdateView is what the settings panel shows about updates.
 type UpdateView struct {
 	Version   string `json:"version"`
-	Supported bool   `json:"supported"` // false in development builds
+	Supported bool   `json:"supported"` // false in development and Store builds
+	Store     bool   `json:"store"`     // the Microsoft Store updates it
 	Auto      bool   `json:"auto"`
 	// "", "checking", "current", "available", "downloading", "restarting" or "error"
 	State   string `json:"state"`
@@ -60,12 +62,12 @@ type updates struct {
 func (s *GPMService) initUpdates() {
 	u := &s.updates
 	u.wake = make(chan struct{}, 1)
-	u.view = UpdateView{Version: version, UpdatedFrom: os.Getenv(envUpdatedFrom)}
+	u.view = UpdateView{Version: version, Store: msix.Packaged(), UpdatedFrom: os.Getenv(envUpdatedFrom)}
 	os.Unsetenv(envUpdatedFrom)
 	if u.view.UpdatedFrom != "" {
 		go removeReplaced()
 	}
-	if version == "dev" {
+	if version == "dev" || u.view.Store {
 		return
 	}
 	p, err := update.NewProvider()

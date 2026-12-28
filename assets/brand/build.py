@@ -1,4 +1,4 @@
-"""Gera os arquivos da marca GPM (SVG, PNG e ICO). Requer Pillow e Chrome ou Edge.
+"""Gera os arquivos da marca GPM (SVG, PNG e ICO) e os ícones da Microsoft Store. Requer Pillow e Chrome ou Edge.
 
     python assets/brand/build.py
 """
@@ -11,6 +11,7 @@ from PIL import Image
 
 OUT = Path(__file__).resolve().parent
 FRONTEND = OUT.parents[1] / "frontend"
+STORE = OUT.parents[1] / "msix" / "Assets"
 BLUE, INK, WHITE = "#5b8cff", "#14171d", "#ffffff"
 
 
@@ -68,6 +69,7 @@ APP_SMALL = {
     24: tile(24, 5.5, g_path(12, 9.5, 2.4, 2, 5, 0.4)),
     32: tile(32, 7, g_path(16, 11.5, 3, 2, 6, 0.6)),
 }
+ICO_SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 TRAY = {
     16: (8, 8, 2, 1, 4, 0.2),
     20: (10, 10, 2.5, 2, 5, 0.3),
@@ -117,6 +119,27 @@ def save_ico(path, frames):
     frames[0].save(path, sizes=[f.size for f in frames], append_images=frames[1:])
 
 
+# Ícones do pacote: nome -> (lado da imagem, lado do desenho).
+STORE_ICONS = {
+    "StoreLogo.scale-100": (50, 50),
+    "StoreLogo.scale-200": (100, 100),
+    "Square44x44Logo.scale-100": (44, 44),
+    "Square44x44Logo.scale-200": (88, 88),
+    "Square150x150Logo.scale-100": (150, 80),
+    "Square150x150Logo.scale-200": (300, 160),
+    **{f"Square44x44Logo.targetsize-{s}{alt}": (s, s)
+       for s in (16, 20, 24, 32, 48, 256) for alt in ("", "_altform-unplated", "_altform-lightunplated")},
+}
+
+
+def save_store_icons(icons):
+    STORE.mkdir(parents=True, exist_ok=True)
+    for name, (side, drawing) in STORE_ICONS.items():
+        canvas = Image.new("RGBA", (side, side))
+        canvas.paste(icons[drawing], ((side - drawing) // 2,) * 2)
+        canvas.save(STORE / f"{name}.png")
+
+
 def main():
     files = {
         "gpm-mark.svg": mark(BLUE),
@@ -129,7 +152,7 @@ def main():
         (OUT / name).write_text(text, encoding="utf-8")
     (FRONTEND / "favicon.svg").write_text(APP, encoding="utf-8")
 
-    jobs = {("app", s): (APP_SMALL.get(s, APP), s, s) for s in (16, 20, 24, 32, 40, 48, 64, 128, 256, 512)}
+    jobs = {("app", s): (APP_SMALL.get(s, APP), s, s) for s in {*ICO_SIZES, 512, *(d for _, d in STORE_ICONS.values())}}
     for s in TRAY:
         jobs["light", s] = (tray(s, INK), s, s)
         jobs["dark", s] = (tray(s, WHITE), s, s)
@@ -141,7 +164,8 @@ def main():
     for v in ("dark", "light"):
         done["logo", v].save(OUT / f"gpm-logo-{v}.png")
         save_ico(OUT / f"tray-{v}.ico", [im for (k, _), im in done.items() if k == v])
-    save_ico(OUT / "gpm.ico", [im for (k, s), im in done.items() if k == "app" and s <= 256])
+    save_ico(OUT / "gpm.ico", [im for (k, s), im in done.items() if k == "app" and s in ICO_SIZES])
+    save_store_icons({s: im for (k, s), im in done.items() if k == "app"})
 
 
 if __name__ == "__main__":

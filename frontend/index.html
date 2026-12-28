@@ -385,8 +385,10 @@
         <p class="hint">O GPM baixa a nova versão e reinicia. Seus perfis e preferências continuam.</p>
       </div>
       <progress id="up-progress" max="100" aria-label="Progresso do download" hidden></progress>
-      <label class="switch"><input type="checkbox" id="opt-update"><span></span> Procurar automaticamente</label>
-      <p class="hint">Ao abrir e uma vez por dia, no GitHub. O GPM só avisa: nada é instalado sem você pedir.</p>
+      <div id="up-auto">
+        <label class="switch"><input type="checkbox" id="opt-update"><span></span> Procurar automaticamente</label>
+        <p class="hint">Ao abrir e uma vez por dia, no GitHub. O GPM só avisa: nada é instalado sem você pedir.</p>
+      </div>
     </section>
   </dialog>
   <div id="toasts" popover="manual" aria-live="polite"></div>

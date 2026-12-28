@@ -481,8 +481,9 @@ let announced = ""; // version already pointed out in this session
 
 function showUpdate(v) {
   const busy = ["checking", "downloading", "restarting"].includes(v.state);
-  $("up-version").textContent = v.supported ? `Versão ${v.version}` : "Versão de desenvolvimento";
+  $("up-version").textContent = v.supported || v.store ? `Versão ${v.version}` : "Versão de desenvolvimento";
   $("up-check").disabled = busy || !v.supported;
+  $("up-check").hidden = $("up-auto").hidden = v.store;
   $("up-status").textContent = {
     checking: "Procurando…",
     current: "Você já tem a versão mais recente.",
@@ -490,7 +491,7 @@ function showUpdate(v) {
     downloading: `Baixando a versão ${v.latest}: ${v.percent}%`,
     restarting: "Reiniciando o GPM…",
     error: v.error,
-  }[v.state] ?? (v.supported ? "" : "As atualizações só funcionam nas versões publicadas.");
+  }[v.state] ?? (v.supported ? "" : v.store ? "A Microsoft Store atualiza o GPM." : "As atualizações só funcionam nas versões publicadas.");
   $("up-status").hidden = !$("up-status").textContent;
   $("up-status").classList.toggle("failed", v.state === "error");
   $("up-new").hidden = !v.latest || busy;

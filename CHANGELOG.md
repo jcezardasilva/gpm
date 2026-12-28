@@ -6,6 +6,13 @@ As mudanças importantes do GPM ficam registradas aqui. O formato segue o
 
 ## [Não lançado]
 
+## [1.0.0] - 2026-12-28
+
+### Adicionado
+
+- Pacote para a Microsoft Store, que assina e atualiza o GPM. Na primeira vez, ele copia os perfis da versão
+  portátil; depois, cada versão guarda os seus. O `gpm-mcp.exe` vem junto.
+
 ## [0.2.0] - 2026-12-28
 
 ### Adicionado
@@ -71,6 +78,7 @@ Primeira versão publicada.
 - Wii Remote e Joy-Con por Bluetooth são identificados, mas a leitura é incompleta.
 - Controles iguais sem número de série compartilham o mesmo perfil.
 
+[1.0.0]: https://github.com/jcezardasilva/gpm/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/jcezardasilva/gpm/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/jcezardasilva/gpm/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/jcezardasilva/gpm/releases/tag/v0.1.0
