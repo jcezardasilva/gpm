@@ -7,6 +7,7 @@ package hid
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -165,6 +166,28 @@ func getCaps(pp uintptr) (Caps, error) {
 		return caps, fmt.Errorf("HidP_GetCaps: 0x%08x", uint32(r))
 	}
 	return caps, nil
+}
+
+// OutputLen is the size of the longest output report, with its ID.
+func OutputLen(h windows.Handle) (int, error) {
+	pp, err := preparsed(h)
+	if err != nil {
+		return 0, err
+	}
+	defer freePreparsed(pp)
+	caps, err := getCaps(pp)
+	return int(caps.OutputReportByteLength), err
+}
+
+// SonyOf returns nil if the open controller is not a DualShock 4 or DualSense.
+func SonyOf(h windows.Handle, path string) *Sony {
+	attr := Attributes{Size: uint32(unsafe.Sizeof(Attributes{}))}
+	if r, _, _ := procGetAttributes.Call(uintptr(h), uintptr(unsafe.Pointer(&attr))); r == 0 {
+		return nil
+	}
+	// Service of HID devices over classic Bluetooth.
+	bluetooth := strings.Contains(strings.ToLower(path), "{00001124-")
+	return NewSony(attr.VendorID, attr.ProductID, bluetooth)
 }
 
 // IsGameController reports whether a top-level collection is a joystick,

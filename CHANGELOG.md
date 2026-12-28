@@ -4,6 +4,40 @@ As mudanças importantes do GPM ficam registradas aqui. O formato segue o
 [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões seguem o
 [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+## [0.2.0] - 2026-12-28
+
+### Adicionado
+
+- Servidor MCP (`gpm-mcp.exe`), por stdio ou HTTP streamable: controles, perfis, leitura ao vivo,
+  gravação de botões, preferências e Sync com a Steam para assistentes de IA.
+- Compartilhamento de perfis sem conta: arquivo `.gpm.json`, link, código ou QR code para levar o perfil
+  pelo celular. **Importar perfil** aceita todos eles e avisa se o perfil é de outro modelo.
+- Teste de vibração, com os dois motores ou um de cada vez, em controles XInput, DualShock 4 e DualSense.
+- Bateria, tempo sem uso e tempo usual até o controle desligar sozinho. No overlay, o controle pisca quando falta
+  cerca de 1 minuto.
+- Atualização pelo próprio app, em **Preferências**. A busca é automática (dá para desligar), mas nada é instalado sem
+  você pedir. Só versões assinadas pelo autor são aceitas.
+- Ajuda sobre privacidade dos perfis compartilhados, bateria e vibração.
+- Opções para ocultar o painel lateral e a barra de título do Windows. Os botões de cada um passam para o topo do GPM.
+
+### Corrigido
+
+- DualShock 4 e DualSense por Bluetooth deixavam de ser lidos depois que outro programa, como a Steam,
+  ativava o modo completo do controle.
+- Depois de esquecer um controle conectado, salvar de novo gravava um perfil sem modelo nem nome.
+
+### Alterado
+
+- O desenho de cada controle usa sempre a cor dele, mais viva, inclusive a cor padrão da plataforma. Dá para voltar ao
+  desenho cinza em **Preferências**.
+- Os ajustes saíram do menu lateral para um painel, aberto por **Preferências**.
+- Os controles desconectados aparecem na grade/linha, depois dos conectados. Em **Preferências** dá para
+  voltar a mostrá-los no menu lateral.
+- O `profiles.json` pode ser usado por mais de um processo ao mesmo tempo, e o app aplica na hora o que
+  outro processo mudar.
+
 ## [0.1.1] - 2026-12-27
 
 ### Corrigido
@@ -37,5 +71,6 @@ Primeira versão publicada.
 - Wii Remote e Joy-Con por Bluetooth são identificados, mas a leitura é incompleta.
 - Controles iguais sem número de série compartilham o mesmo perfil.
 
+[0.2.0]: https://github.com/jcezardasilva/gpm/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/jcezardasilva/gpm/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/jcezardasilva/gpm/releases/tag/v0.1.0

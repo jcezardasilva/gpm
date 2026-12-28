@@ -3,7 +3,10 @@ package devices
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
+
+	"gpm/internal/hid"
 )
 
 // Bus is how the controller is attached.
@@ -49,6 +52,14 @@ func (d Device) ProfileKey() string {
 
 // ModelKey identifies the controller model (all units share it).
 func (d Device) ModelKey() string { return d.VID + ":" + d.PID }
+
+// Sony reports whether it is a DualShock 4 or DualSense, whose battery and
+// motors GPM knows how to use.
+func (d Device) Sony() bool {
+	vid, _ := strconv.ParseUint(d.VID, 16, 16)
+	pid, _ := strconv.ParseUint(d.PID, 16, 16)
+	return d.API == APIHID && hid.NewSony(uint16(vid), uint16(pid), false) != nil
+}
 
 // busFromPath infers the transport from a HID interface path.
 func busFromPath(path string) Bus {

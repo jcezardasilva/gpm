@@ -3,34 +3,32 @@ package main
 import (
 	"errors"
 	"log/slog"
-	"regexp"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"gpm/internal/core"
 	"gpm/internal/devices"
 	"gpm/internal/profiles"
 	"gpm/internal/tester"
 )
 
 // DeviceView is a connected controller together with its remembered profile.
-type DeviceView struct {
-	devices.Device
-	Key          string           `json:"key"`
-	Profile      profiles.Profile `json:"profile"`
-	KnownProfile bool             `json:"knownProfile"` // false = first time seen
-}
+type DeviceView = core.DeviceView
 
 // SettingsView is what the settings panel shows.
 type SettingsView struct {
-	Autostart     bool   `json:"autostart"`
-	PopupOnChange bool   `json:"popupOnChange"`
-	Overlay       bool   `json:"overlay"`
-	OverlayCorner string `json:"overlayCorner"`
-	Debug         bool   `json:"debug"`         // recording the pressed buttons
-	OverlayInputs bool   `json:"overlayInputs"` // the overlay shows the pressed buttons
+	Autostart      bool   `json:"autostart"`
+	PopupOnChange  bool   `json:"popupOnChange"`
+	Overlay        bool   `json:"overlay"`
+	OverlayCorner  string `json:"overlayCorner"`
+	Debug          bool   `json:"debug"`         // recording the pressed buttons
+	OverlayInputs  bool   `json:"overlayInputs"` // the overlay shows the pressed buttons
+	CustomTitleBar bool   `json:"customTitleBar"`
+	ColorDrawings  bool   `json:"colorDrawings"` // drawings use the color of each controller
 }
 
 // GPMService is bound to the frontend (methods are callable as main.GPMService.X).
@@ -40,15 +38,20 @@ type GPMService struct {
 	watcher *devices.Watcher
 	window  *application.WebviewWindow
 
-	testers *tester.Pool // live input of all controllers while the window is visible
+	testers  *tester.Pool // live input of all controllers while the window is visible
+	vibrator tester.Vibrator
 
 	mu      sync.Mutex
 	newKeys map[string]bool // profiles created during this session
 
-	steam   steamSync
+	steam   core.SteamSync
 	overlay overlay
+	updates updates
 
-	onSettings func(SettingsView) // keeps the tray menu in step
+	stopPolling chan struct{}
+
+	customTitleBar atomic.Bool        // what the window has now
+	onSettings     func(SettingsView) // keeps the tray menu in step
 }
 
 // ---- lifecycle --------------------------------------------------------------
@@ -62,7 +65,42 @@ func (s *GPMService) startWatching() error {
 		s.remember(d)
 	}
 	s.testers.Start()
+	s.stopPolling = make(chan struct{})
+	go s.pollStore(s.stopPolling)
+	go s.autoUpdateLoop(s.stopPolling)
 	return nil
+}
+
+// pollStore applies what other processes, such as gpm-mcp, change in the
+// profiles file.
+func (s *GPMService) pollStore(stop <-chan struct{}) {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-tick.C:
+		}
+		changed, err := s.store.Reload()
+		if err != nil {
+			slog.Warn("reloading profiles", "err", err)
+			continue
+		}
+		if !changed {
+			continue
+		}
+		s.app.Event.Emit("profiles:changed", nil)
+		s.app.Event.Emit("devices:changed", s.ListDevices())
+		// Not worth comparing the settings: a write of ours may already have
+		// loaded the new ones, and applying the same ones does nothing.
+		if !s.store.Settings().Overlay {
+			s.stopDebug()
+		}
+		s.applyOverlay()
+		s.applyTitleBar()
+		s.settingsChanged()
+	}
 }
 
 // newTesters creates the pool that streams every controller as "tester:state" events.
@@ -74,17 +112,15 @@ func (s *GPMService) newTesters() *tester.Pool {
 }
 
 func (s *GPMService) testerTargets() []tester.Target {
-	list := s.watcher.Devices()
-	sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
-	out := make([]tester.Target, 0, len(list))
-	for _, d := range list {
-		out = append(out, tester.Target{ID: d.ID, XInput: d.API == devices.APIXInput})
-	}
-	return out
+	return core.Targets(s.watcher.Devices())
 }
 
 func (s *GPMService) shutdown() {
-	s.stopSteamSync()
+	if s.stopPolling != nil {
+		close(s.stopPolling)
+	}
+	s.vibrator.StopAll()
+	s.steam.Stop()
 	s.testers.Close()
 	s.stopDebug()
 	if s.watcher != nil {
@@ -97,7 +133,7 @@ func (s *GPMService) onDevicesChanged(ch devices.Change) {
 		v := s.remember(d)
 		s.app.Event.Emit("device:connected", v)
 		if rec := s.overlay.recorder.Load(); rec != nil {
-			rec.Add(s.logDevice(v), time.Now())
+			rec.Add(core.LogDevice(v), time.Now())
 		}
 	}
 	for _, d := range ch.Removed {
@@ -129,28 +165,25 @@ func (s *GPMService) remember(d devices.Device) DeviceView {
 		s.newKeys[v.Key] = true
 		s.mu.Unlock()
 	}
-	p := v.Profile
-	p.VID, p.PID, p.Serial, p.Name = d.VID, d.PID, d.Serial, d.Name
-	if p.Platform == "" {
-		p.Platform = string(d.Platform)
+	p, err := s.store.Update(v.Key, d.ModelKey(), func(p *profiles.Profile) error {
+		core.FillDevice(p, d)
+		p.LastSeen = time.Now().UTC()
+		return nil
+	})
+	if err != nil {
+		slog.Error("saving profile", "key", v.Key, "err", err)
+		return v
 	}
-	if err := s.store.Touch(p); err != nil {
-		slog.Error("saving profile", "key", p.Key, "err", err)
-	}
-	v.Profile, _ = s.store.Get(p.Key)
+	v.Profile = p
 	return v
 }
 
 func (s *GPMService) view(d devices.Device) DeviceView {
-	key := d.ProfileKey()
-	p, found := s.store.Resolve(key, d.ModelKey())
-	if p.Platform == "" {
-		p.Platform = string(d.Platform)
-	}
+	v := core.View(s.store, d)
 	s.mu.Lock()
-	isNew := s.newKeys[key]
-	s.mu.Unlock()
-	return DeviceView{Device: d, Key: key, Profile: p, KnownProfile: found && !isNew}
+	defer s.mu.Unlock()
+	v.KnownProfile = v.KnownProfile && !s.newKeys[v.Key]
+	return v
 }
 
 func (s *GPMService) showWindow(focusDeviceID string) {
@@ -192,11 +225,8 @@ func (s *GPMService) Platforms() []devices.PlatformInfo { return devices.Platfor
 
 // SaveProfile stores the user's edits for a device.
 func (s *GPMService) SaveProfile(p profiles.Profile) error {
-	if p.Deadzone < 0 || p.Deadzone > 0.5 {
-		return errors.New("zona morta deve estar entre 0 e 0,5")
-	}
-	if p.Color != "" && !colorRe.MatchString(p.Color) {
-		return errors.New("cor inválida")
+	if err := core.ValidateProfile(p); err != nil {
+		return err
 	}
 	if err := s.store.Put(p); err != nil {
 		return err
@@ -204,8 +234,6 @@ func (s *GPMService) SaveProfile(p profiles.Profile) error {
 	s.app.Event.Emit("profiles:changed", nil)
 	return nil
 }
-
-var colorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 // ForgetProfile deletes a remembered device.
 func (s *GPMService) ForgetProfile(key string) error {
@@ -242,12 +270,13 @@ func (s *GPMService) GetSettings() SettingsView {
 	}
 	p := s.store.Settings()
 	if p.OverlayCorner == "" {
-		p.OverlayCorner = defaultCorner
+		p.OverlayCorner = core.DefaultCorner
 	}
 	return SettingsView{
 		Autostart: st.Enabled, PopupOnChange: p.PopupOnChange,
 		Overlay: p.Overlay, OverlayCorner: p.OverlayCorner, OverlayInputs: !p.OverlayHideInputs,
-		Debug: s.overlay.recorder.Load() != nil,
+		Debug: s.overlay.recorder.Load() != nil, CustomTitleBar: p.CustomTitleBar,
+		ColorDrawings: !p.PlainDrawings,
 	}
 }
 
@@ -261,7 +290,57 @@ func (s *GPMService) SetAutostart(on bool) error {
 
 // SetPopupOnChange toggles opening the window on connect/disconnect.
 func (s *GPMService) SetPopupOnChange(on bool) error {
-	st := s.store.Settings()
-	st.PopupOnChange = on
-	return s.store.SetSettings(st)
+	return s.store.UpdateSettings(func(st *profiles.Settings) { st.PopupOnChange = on })
 }
+
+// SetCustomTitleBar switches between the title bar of Windows and the one that
+// the page draws.
+func (s *GPMService) SetCustomTitleBar(on bool) error {
+	if err := s.store.UpdateSettings(func(st *profiles.Settings) { st.CustomTitleBar = on }); err != nil {
+		return err
+	}
+	s.applyTitleBar()
+	s.settingsChanged()
+	return nil
+}
+
+// SetColorDrawings chooses whether the drawings use the color of each controller.
+func (s *GPMService) SetColorDrawings(on bool) error {
+	if err := s.store.UpdateSettings(func(st *profiles.Settings) { st.PlainDrawings = !on }); err != nil {
+		return err
+	}
+	s.settingsChanged()
+	return nil
+}
+
+func (s *GPMService) applyTitleBar() {
+	// Only when it changes: it redraws the whole window.
+	if on := s.store.Settings().CustomTitleBar; s.customTitleBar.Swap(on) != on {
+		s.window.SetFrameless(on)
+	}
+}
+
+// ---- Steam --------------------------------------------------------------------
+
+// SteamStatus reports whether Steam is installed and running.
+func (s *GPMService) SteamStatus() core.SteamStatus { return core.GetSteamStatus() }
+
+// SteamPreview shows the mapping that ApplyToSteam would write for a device.
+func (s *GPMService) SteamPreview(deviceID string) (core.SteamPreview, error) {
+	d, ok := s.watcher.Get(deviceID)
+	if !ok {
+		return core.SteamPreview{}, errSteamOffline
+	}
+	return core.PreviewSteam(s.store, d)
+}
+
+// ApplyToSteam writes the device's saved profile into Steam.
+func (s *GPMService) ApplyToSteam(deviceID string) (core.SteamResult, error) {
+	d, ok := s.watcher.Get(deviceID)
+	if !ok {
+		return core.SteamResult{}, errSteamOffline
+	}
+	return s.steam.Apply(s.store, d)
+}
+
+var errSteamOffline = errors.New("conecte o controle para aplicar na Steam")

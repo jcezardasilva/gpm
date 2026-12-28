@@ -13,6 +13,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/updater"
 
 	"gpm/internal/profiles"
 )
@@ -27,6 +28,9 @@ var trayLight []byte
 var trayDark []byte
 
 func main() {
+	// When updating, the app runs once more just to replace its own file.
+	updater.HandleHelperMode()
+
 	show := flag.Bool("show", false, "open the window at startup")
 	flag.Parse()
 
@@ -59,10 +63,17 @@ func main() {
 		},
 	})
 	svc.app = app
+	svc.initUpdates()
+	if svc.GetUpdate().UpdatedFrom != "" {
+		*show = true // the user was using it when it restarted
+	}
+	svc.steam.OnApplied = func(n int) { app.Event.Emit("steam:applied", n) }
+	svc.steam.OnError = func(err error) { app.Event.Emit("steam:error", err.Error()) }
 	svc.testers = svc.newTesters()
 	svc.overlay.mainVisible.Store(*show)
 	svc.updateReading()
 
+	svc.customTitleBar.Store(store.Settings().CustomTitleBar)
 	svc.window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "main",
 		Title:            "GPM — Gerenciador de Gamepads",
@@ -71,6 +82,7 @@ func main() {
 		MinWidth:         760,
 		MinHeight:        520,
 		URL:              "/",
+		Frameless:        store.Settings().CustomTitleBar,
 		Hidden:           !*show,
 		BackgroundColour: application.NewRGB(0x11, 0x13, 0x18),
 	})
@@ -131,6 +143,22 @@ func main() {
 		}
 		app.Event.Emit("settings:changed", svc.GetSettings())
 	})
+	updateItem := menu.Add("Procurar atualizações")
+	updateItem.SetEnabled(svc.GetUpdate().Supported)
+	updateItem.OnClick(func(*application.Context) {
+		svc.showWindow("")
+		app.Event.Emit("ui:show-updates", nil)
+		if svc.GetUpdate().State != "available" {
+			go svc.checkUpdate(true)
+		}
+	})
+	svc.updates.onChange = func(v UpdateView) {
+		if v.Latest != "" {
+			updateItem.SetLabel("Atualizar para a versão " + v.Latest)
+		} else {
+			updateItem.SetLabel("Procurar atualizações")
+		}
+	}
 	menu.AddSeparator()
 	menu.Add("Sair").OnClick(func(*application.Context) { app.Quit() })
 	tray.SetMenu(menu)

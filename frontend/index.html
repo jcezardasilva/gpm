@@ -10,9 +10,22 @@
   <script src="/app.js" type="module"></script>
 </head>
 <body>
+  <header id="topbar" hidden>
+    <div class="topbar-brand">
+      <svg viewBox="4 4 56 56" class="brand-icon" aria-hidden="true"><use href="#logo"/></svg>
+      <b>GPM</b>
+    </div>
+    <div id="topbar-actions"></div>
+    <div id="win-controls" hidden>
+      <button id="win-min" title="Minimizar" aria-label="Minimizar"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5.5h10"/></svg></button>
+      <button id="win-max" title="Maximizar" aria-label="Maximizar"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M.5 .5h9v9h-9z"/></svg></button>
+      <button id="win-close" title="Fechar (o GPM continua na bandeja)" aria-label="Fechar"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+    </div>
+  </header>
+
   <aside class="sidebar">
     <header class="brand">
-      <svg viewBox="4 4 56 56" class="brand-icon" aria-hidden="true"><path d="M52.065 13.933A27 27 0 1 0 58.579 27.25H36.75V21.25a1.75 1.75 0 0 0 -1.75 -1.75H29a1.75 1.75 0 0 0 -1.75 1.75V27.25H21.25a1.75 1.75 0 0 0 -1.75 1.75V35a1.75 1.75 0 0 0 1.75 1.75H27.25V42.75a1.75 1.75 0 0 0 1.75 1.75H35a1.75 1.75 0 0 0 1.75 -1.75V36.75H50.913A19.5 19.5 0 1 1 46.491 18.952Z"/></svg>
+      <svg viewBox="4 4 56 56" class="brand-icon" aria-hidden="true"><path id="logo" d="M52.065 13.933A27 27 0 1 0 58.579 27.25H36.75V21.25a1.75 1.75 0 0 0 -1.75 -1.75H29a1.75 1.75 0 0 0 -1.75 1.75V27.25H21.25a1.75 1.75 0 0 0 -1.75 1.75V35a1.75 1.75 0 0 0 1.75 1.75H27.25V42.75a1.75 1.75 0 0 0 1.75 1.75H35a1.75 1.75 0 0 0 1.75 -1.75V36.75H50.913A19.5 19.5 0 1 1 46.491 18.952Z"/></svg>
       <div>
         <h1>GPM</h1>
         <p>Gerenciador de gamepads</p>
@@ -20,7 +33,7 @@
     </header>
 
     <section>
-      <div class="section-title">
+      <div class="section-title" id="rescan-home">
         <h2>Conectados</h2>
         <button id="rescan" class="icon-btn" title="Procurar novamente" aria-label="Procurar novamente">⟳</button>
       </div>
@@ -29,36 +42,28 @@
       <button class="link" data-not-found>Meu controle não foi encontrado</button>
     </section>
 
-    <section>
-      <div class="section-title"><h2>Conhecidos</h2></div>
+    <section id="known-section">
+      <div class="section-title"><h2>Desconectados</h2></div>
       <ul id="known" class="device-list known"></ul>
     </section>
 
     <footer class="settings">
-      <label class="switch"><input type="checkbox" id="opt-overlay"><span></span> Overlay na tela</label>
-      <div id="overlay-options" class="sub-settings" hidden>
-        <label class="field">Posição
-          <select id="opt-corner">
-            <option value="top-left">Superior esquerda</option>
-            <option value="top-right">Superior direita</option>
-            <option value="bottom-left">Inferior esquerda</option>
-            <option value="bottom-right">Inferior direita</option>
-          </select>
-        </label>
-        <label class="switch" title="Desligue em partidas locais para ninguém ver o que o adversário aperta"><input type="checkbox" id="opt-inputs"><span></span> Mostrar botões apertados</label>
-        <label class="switch" title="Grava num arquivo cada botão apertado e aponta possíveis falhas"><input type="checkbox" id="opt-debug"><span></span> Modo debug (gravar botões)</label>
-        <button id="open-logs" class="btn ghost small">Abrir pasta de logs</button>
+      <button id="open-prefs" class="btn with-icon" aria-haspopup="dialog">
+        <svg class="btn-icon line" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg>
+        <span>Preferências</span>
+      </button>
+      <div class="footer-actions" id="actions-home">
+        <button id="import" class="btn ghost small">Importar perfil</button>
+        <button id="open-help" class="btn ghost small">Ajuda</button>
       </div>
-      <label class="switch"><input type="checkbox" id="opt-popup"><span></span> Abrir janela ao conectar</label>
-      <label class="switch"><input type="checkbox" id="opt-autostart"><span></span> Iniciar com o Windows</label>
-      <button id="open-help" class="btn ghost small">Ajuda</button>
     </footer>
   </aside>
 
   <main id="detail">
     <div id="mosaic" class="mosaic">
       <header class="mosaic-header">
-        <h2>Controles conectados <span id="m-count" class="muted"></span></h2>
+        <h2>Controles <span id="m-count" class="muted"></span></h2>
+        <button id="m-not-found" class="link" data-not-found>Meu controle não foi encontrado</button>
         <div id="arrange" class="segmented" role="group" aria-label="Disposição do mosaico">
           <button data-arrange="grid" aria-pressed="true">Grade</button>
           <button data-arrange="row" aria-pressed="false">Linha</button>
@@ -96,6 +101,55 @@
 
         <h4>Configuração salva</h4>
         <p>O GPM lembra cada controle pelo modelo e número de série. Controles iguais sem número de série compartilham apelido, cor e mapa de botões. Controles com vários modos, como os da 8BitDo, podem aparecer como um controle diferente em cada modo.</p>
+      </section>
+
+      <section>
+        <h3>Compartilhar e importar perfis</h3>
+        <p>Em <b>Configurar → Compartilhar</b>, leve a configuração de um controle para outro computador ou mande a alguém. Não precisa de conta: o perfil inteiro vai dentro do arquivo, do link ou do QR code.</p>
+        <ul>
+          <li><b>Pelo celular:</b> aponte a câmera para o QR code, abra o link e use <b>Enviar link</b> para mandá-lo ao outro computador.</li>
+          <li><b>Por arquivo:</b> salve o <span class="mono">.gpm.json</span> e copie-o como quiser.</li>
+          <li><b>Para receber:</b> clique em <b>Importar perfil</b>, na barra lateral, e cole o link ou escolha o arquivo.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h3>Privacidade dos perfis</h3>
+        <h4>O que vai no arquivo, no link e no QR code</h4>
+        <ul>
+          <li>Modelo do controle, plataforma, cor, layout, mapa de botões, zona morta e inversão do eixo Y.</li>
+          <li><b>O apelido</b>, exatamente como você escreveu. Se ele tiver seu nome, troque-o antes de compartilhar. Quem recebe só fica com ele se o controle ainda não tiver um.</li>
+        </ul>
+        <h4>O que não vai</h4>
+        <ul>
+          <li><b>O número de série</b>, que identifica o seu controle. Em alguns modelos ele é o endereço Bluetooth.</li>
+          <li>As datas em que o controle foi visto.</li>
+        </ul>
+        <h4>Quem pode abrir um link</h4>
+        <p>Qualquer pessoa que o receba, sem senha. O perfil está dentro do próprio link, compactado mas não criptografado. O link não fica em nenhuma lista e o servidor da página não recebe o perfil. Ele também não expira e não pode ser cancelado; se você mudar o perfil depois, o link antigo continua com a versão antiga.</p>
+        <h4>O que fica neste computador</h4>
+        <p>O arquivo <span class="mono">%APPDATA%\GPM\profiles.json</span> guarda os perfis com o número de série e as datas de uso. Não o envie a ninguém: use <b>Compartilhar</b>. As gravações do modo debug também ficam só aqui, com o nome ou apelido do controle e o horário de cada botão.</p>
+        <p>Para procurar atualizações, o GPM acessa o GitHub, que vê o seu endereço IP, como em qualquer site. Nenhum dado dos controles é enviado. Para desligar, desmarque <b>Procurar automaticamente</b> em <b>Preferências</b>.</p>
+        <p>Se você ligar o servidor MCP (<span class="mono">gpm-mcp.exe</span>) a um assistente de IA, ele recebe os perfis completos, inclusive o número de série.</p>
+      </section>
+
+      <section>
+        <h3>Bateria, tempo sem uso e vibração</h3>
+        <h4>Bateria</h4>
+        <p>Cada controle informa de um jeito:</p>
+        <ul>
+          <li><b>Xbox:</b> só um nível (vazia, baixa, média ou cheia). Por Bluetooth LE, o Windows costuma informar a porcentagem.</li>
+          <li><b>DualShock 4 e DualSense:</b> a porcentagem, em passos de 10%. Por Bluetooth, só aparece depois que algum programa ativa o modo completo do controle, como faz o teste de vibração.</li>
+          <li><b>Outros:</b> o GPM ainda não consegue ler.</li>
+        </ul>
+        <h4>Tempo sem uso</h4>
+        <p>Conta desde o último botão ou movimento, enquanto esta janela ou o overlay estiver aberto. <b>Pelo menos</b> indica que nada foi apertado desde que o GPM começou a ler, então o tempo real pode ser maior.</p>
+        <h4>Quando o controle desliga sozinho</h4>
+        <p>Quem decide é o próprio controle, e nenhum deles informa esse tempo ao Windows. Para controles Xbox sem fio o GPM mostra cerca de 15 minutos, o valor mais citado por usuários e sites, mas não confirmado pela Microsoft. Com a bateria fraca pode ser antes. Para os demais, aparece como não informado.</p>
+        <p>Com o overlay ligado, o cartão do controle <b>pisca</b> quando falta cerca de 1 minuto. Aperte qualquer botão para ele continuar ligado. Só funciona com controles cujo tempo é conhecido.</p>
+        <h4>Vibração</h4>
+        <p>O teste funciona em controles Xbox e compatíveis (XInput), DualShock 4 e DualSense. Em <b>Configurar</b>, teste os dois motores juntos ou um de cada vez: o esquerdo é mais forte e grave, o direito é mais fraco e agudo. Se só um falhar, o defeito deve ser naquele motor. Os motores dos gatilhos do Xbox não são testados.</p>
+        <p>No DualShock 4 e no DualSense por Bluetooth, o teste ativa o modo completo do controle. Alguns jogos antigos podem deixar de lê-lo até você desligar e ligar o controle.</p>
       </section>
 
       <section id="h-not-found" tabindex="-1">
@@ -141,7 +195,7 @@
           <li><b>Vários controles Xbox:</b> o cartão pode estar com o slot de outro controle. Troque o slot no próprio cartão.</li>
           <li><b>Aviso de uso exclusivo:</b> outro programa está usando o controle. Feche-o; o GPM tenta de novo sozinho.</li>
           <li><b>Botão errado no desenho:</b> ajuste em <b>Configurar → Mapa de botões</b>.</li>
-          <li><b>Só alguns botões falham:</b> ligue o overlay e o <b>Modo debug</b> para gravar os botões e ver o resumo de possíveis defeitos.</li>
+          <li><b>Só alguns botões falham:</b> em <b>Preferências</b>, ligue o overlay e o <b>Modo debug</b> para gravar os botões e ver o resumo de possíveis defeitos.</li>
         </ul>
       </section>
     </article>
@@ -165,6 +219,12 @@
               <path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 11v5.5M14 11v5.5"/>
             </svg>
             <span>Esquecer</span>
+          </button>
+          <button id="share" class="btn ghost with-icon" title="Compartilhar este perfil por arquivo, link ou QR code" aria-label="Compartilhar perfil">
+            <svg class="btn-icon line" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M8.2 10.8l7.6-4.1M8.2 13.2l7.6 4.1"/>
+            </svg>
+            <span>Compartilhar</span>
           </button>
           <button id="steam-apply" class="btn with-icon steam-btn" aria-label="Sincronizar com a Steam">
             <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -216,6 +276,27 @@
           </table>
         </section>
 
+        <section class="card power">
+          <h3>Bateria e vibração</h3>
+          <dl class="facts">
+            <dt>Bateria</dt><dd id="p-battery"></dd>
+            <dt>Sem uso</dt><dd id="p-idle"></dd>
+            <dt>Desliga sozinho</dt><dd id="p-off"></dd>
+          </dl>
+          <div id="vibration">
+            <label class="field">Intensidade da vibração <output id="vib-out">100%</output>
+              <input id="vib-power" type="range" min="0.1" max="1" step="0.1" value="1">
+            </label>
+            <div class="vib-buttons">
+              <button class="btn small" data-vib="1,1">Testar os dois</button>
+              <button class="btn small" data-vib="1,0" title="Motor forte, de vibração grave">Só o esquerdo</button>
+              <button class="btn small" data-vib="0,1" title="Motor fraco, de vibração aguda">Só o direito</button>
+              <button id="vib-stop" class="btn ghost small">Parar</button>
+            </div>
+          </div>
+          <p id="vib-note" class="hint"></p>
+        </section>
+
         <section class="card profile">
           <h3>Perfil</h3>
           <label class="field">Apelido
@@ -241,6 +322,73 @@
   </main>
 
   <dialog id="steam-dialog" class="dialog"></dialog>
-  <div id="toasts" aria-live="polite"></div>
+  <dialog id="prefs" class="drawer" aria-labelledby="prefs-title">
+    <header>
+      <h2 id="prefs-title">Preferências</h2>
+      <button id="close-prefs" class="icon-btn" title="Fechar" aria-label="Fechar preferências">✕</button>
+    </header>
+
+    <section>
+      <h3>Controles</h3>
+      <div class="field">Mostrar os desconectados
+        <div id="offline-place" class="segmented" role="group" aria-label="Onde mostrar os controles desconectados">
+          <button data-offline="mosaic" aria-pressed="true">Na grade/linha</button>
+          <button data-offline="menu" aria-pressed="false">No menu lateral</button>
+        </div>
+      </div>
+      <p id="offline-hint" class="hint">Com o painel lateral oculto, eles ficam sempre na grade/linha.</p>
+    </section>
+
+    <section>
+      <h3>Aparência</h3>
+      <label class="switch"><input type="checkbox" id="opt-colors"><span></span> Colorir o desenho dos controles</label>
+      <p class="hint">Usa a cor escolhida em cada controle, também no overlay. Sem uma cor escolhida, vale a da plataforma.</p>
+      <label class="switch"><input type="checkbox" id="opt-sidebar"><span></span> Ocultar o painel lateral</label>
+      <p class="hint">Os controles ficam só na grade/linha e os botões vão para o topo.</p>
+      <label class="switch"><input type="checkbox" id="opt-titlebar"><span></span> Ocultar a barra de título do Windows</label>
+      <p class="hint">Minimizar, maximizar e fechar passam para o topo do GPM.</p>
+    </section>
+
+    <section>
+      <h3>Overlay</h3>
+      <label class="switch"><input type="checkbox" id="opt-overlay"><span></span> Overlay na tela</label>
+      <div id="overlay-options" class="sub-settings" hidden>
+        <label class="field">Posição
+          <select id="opt-corner">
+            <option value="top-left">Superior esquerda</option>
+            <option value="top-right">Superior direita</option>
+            <option value="bottom-left">Inferior esquerda</option>
+            <option value="bottom-right">Inferior direita</option>
+          </select>
+        </label>
+        <label class="switch"><input type="checkbox" id="opt-inputs"><span></span> Mostrar botões apertados</label>
+        <p class="hint">Desligue em partidas locais para ninguém ver o que o adversário aperta.</p>
+        <label class="switch"><input type="checkbox" id="opt-debug"><span></span> Modo debug (gravar botões)</label>
+        <p class="hint">Grava num arquivo cada botão apertado e aponta possíveis falhas.</p>
+        <button id="open-logs" class="btn ghost small">Abrir pasta de logs</button>
+      </div>
+    </section>
+
+    <section>
+      <h3>Aplicativo</h3>
+      <label class="switch"><input type="checkbox" id="opt-popup"><span></span> Abrir janela ao conectar</label>
+      <label class="switch"><input type="checkbox" id="opt-autostart"><span></span> Iniciar com o Windows</label>
+    </section>
+
+    <section id="updates">
+      <h3>Atualizações</h3>
+      <p class="update-line"><span id="up-version"></span> <button id="up-check" class="btn ghost small">Procurar agora</button></p>
+      <p id="up-status" class="hint" role="status"></p>
+      <div id="up-new" hidden>
+        <pre id="up-notes"></pre>
+        <button id="up-install" class="btn primary small">Atualizar agora</button>
+        <p class="hint">O GPM baixa a nova versão e reinicia. Seus perfis e preferências continuam.</p>
+      </div>
+      <progress id="up-progress" max="100" aria-label="Progresso do download" hidden></progress>
+      <label class="switch"><input type="checkbox" id="opt-update"><span></span> Procurar automaticamente</label>
+      <p class="hint">Ao abrir e uma vez por dia, no GitHub. O GPM só avisa: nada é instalado sem você pedir.</p>
+    </section>
+  </dialog>
+  <div id="toasts" popover="manual" aria-live="polite"></div>
 </body>
 </html>

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -38,6 +39,8 @@ type Session struct {
 	stop chan struct{}
 	done chan struct{}
 	once sync.Once
+
+	battery atomic.Pointer[hid.Battery] // last one seen in the input reports
 }
 
 // Stop ends the session and waits for the reader to exit.
@@ -109,6 +112,7 @@ func StartHID(deviceID string, sink Sink) (*Session, error) {
 	}
 
 	s := newSession()
+	sony := hid.SonyOf(h, deviceID)
 	go func() {
 		defer close(s.done)
 		defer windows.CloseHandle(ev)
@@ -153,7 +157,14 @@ func StartHID(deviceID string, sink Sink) (*Session, error) {
 			pending = false
 			st := State{DeviceID: deviceID, Source: "hid", Slot: -1, Hat: -1, Axes: map[string]float64{}}
 			hs := hid.State{Axes: st.Axes, Hat: -1}
-			dec.Decode(buf[:n], &hs)
+			report := buf[:n]
+			if sony != nil {
+				var b *hid.Battery
+				if report, b = sony.Input(report); b != nil {
+					s.battery.Store(b)
+				}
+			}
+			dec.Decode(report, &hs)
 			st.Buttons, st.Hat = hs.Buttons, hs.Hat
 			th.push(st)
 		}

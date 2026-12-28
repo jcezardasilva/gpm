@@ -3,10 +3,8 @@ package main
 import (
 	"errors"
 	"log/slog"
-	"maps"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -15,9 +13,9 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"golang.org/x/sys/windows"
 
-	"gpm/internal/devices"
-	"gpm/internal/hid"
+	"gpm/internal/core"
 	"gpm/internal/inputlog"
+	"gpm/internal/profiles"
 	"gpm/internal/tester"
 )
 
@@ -35,13 +33,11 @@ const (
 	wsExNoActivate  = 0x08000000 // never takes the focus from a game
 	// Without it, an opaque white surface shows behind the transparent page.
 	wsExNoRedirectionBitmap = 0x00200000
-	defaultCorner           = "top-right"
 	overlayExStyle          = wsExTopmost | wsExTransparent | wsExToolWindow | wsExLayered | wsExNoActivate | wsExNoRedirectionBitmap
 	overlayWindowURL        = "/overlay.html"
 )
 
 var (
-	overlayCorners   = []string{"top-left", "top-right", "bottom-left", "bottom-right"}
 	procSetWindowPos = windows.NewLazySystemDLL("user32.dll").NewProc("SetWindowPos")
 )
 
@@ -70,9 +66,7 @@ func (s *GPMService) settingsChanged() {
 
 // SetOverlay shows or hides the overlay. Hiding it also ends the debug mode.
 func (s *GPMService) SetOverlay(on bool) error {
-	st := s.store.Settings()
-	st.Overlay = on
-	if err := s.store.SetSettings(st); err != nil {
+	if err := s.store.UpdateSettings(func(st *profiles.Settings) { st.Overlay = on }); err != nil {
 		return err
 	}
 	if !on {
@@ -85,12 +79,10 @@ func (s *GPMService) SetOverlay(on bool) error {
 
 // SetOverlayCorner moves the overlay to a corner of the primary screen.
 func (s *GPMService) SetOverlayCorner(corner string) error {
-	if !slices.Contains(overlayCorners, corner) {
+	if !slices.Contains(core.OverlayCorners, corner) {
 		return errors.New("posição inválida")
 	}
-	st := s.store.Settings()
-	st.OverlayCorner = corner
-	if err := s.store.SetSettings(st); err != nil {
+	if err := s.store.UpdateSettings(func(st *profiles.Settings) { st.OverlayCorner = corner }); err != nil {
 		return err
 	}
 	s.applyOverlay()
@@ -101,9 +93,7 @@ func (s *GPMService) SetOverlayCorner(corner string) error {
 // SetOverlayInputs chooses whether the overlay shows the pressed buttons.
 // Players sharing a screen could use them to read the opponent.
 func (s *GPMService) SetOverlayInputs(on bool) error {
-	st := s.store.Settings()
-	st.OverlayHideInputs = !on
-	if err := s.store.SetSettings(st); err != nil {
+	if err := s.store.UpdateSettings(func(st *profiles.Settings) { st.OverlayHideInputs = !on }); err != nil {
 		return err
 	}
 	s.settingsChanged()
@@ -162,14 +152,6 @@ func (s *GPMService) overlayPosition(corner string) (x, y int) {
 
 // ---- debug mode -------------------------------------------------------------
 
-func logDir() (string, error) {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "GPM", "logs"), nil
-}
-
 // SetDebug starts or stops recording the pressed buttons to a file. The result
 // of a recording is sent as a "debug:summary" event.
 func (s *GPMService) SetDebug(on bool) error {
@@ -186,7 +168,7 @@ func (s *GPMService) SetDebug(on bool) error {
 	if s.overlay.recorder.Load() != nil {
 		return nil
 	}
-	dir, err := logDir()
+	dir, err := core.LogDir()
 	if err != nil {
 		return err
 	}
@@ -195,7 +177,7 @@ func (s *GPMService) SetDebug(on bool) error {
 		return err
 	}
 	for _, v := range s.ListDevices() {
-		rec.Add(s.logDevice(v), time.Now())
+		rec.Add(core.LogDevice(v), time.Now())
 	}
 	s.overlay.recorder.Store(rec)
 	slog.Info("recording buttons", "dir", dir)
@@ -225,7 +207,7 @@ func (s *GPMService) OpenWindowsTool(name string) error {
 
 // OpenLogFolder shows the recordings in Explorer.
 func (s *GPMService) OpenLogFolder() error {
-	dir, err := logDir()
+	dir, err := core.LogDir()
 	if err != nil {
 		return err
 	}
@@ -236,43 +218,7 @@ func (s *GPMService) OpenLogFolder() error {
 }
 
 func (s *GPMService) recordRaw(st tester.State) {
-	rec := s.overlay.recorder.Load()
-	if rec == nil || (st.Source == "xinput" && len(st.Axes) == 0) { // no axes: the slot is empty
-		return
+	if rec := s.overlay.recorder.Load(); rec != nil {
+		core.Record(rec, st)
 	}
-	rec.Push(inputlog.Sample{DeviceID: st.DeviceID, Buttons: st.Buttons, Axes: st.Axes, Hat: st.Hat}, time.Now())
-}
-
-// logDevice lists the inputs worth checking: the mapped ones, or everything
-// the controller declares if it has no saved map.
-func (s *GPMService) logDevice(v DeviceView) inputlog.Device {
-	d := inputlog.Device{ID: v.ID, Name: v.Name, Labels: map[string]string{}}
-	if v.Profile.Alias != "" {
-		d.Name = v.Profile.Alias
-	}
-	var faces map[string]string
-	for _, p := range devices.Platforms {
-		if string(p.ID) == v.Profile.Platform {
-			faces = p.Faces
-		}
-	}
-	for phys, logical := range v.Profile.ButtonMap {
-		d.Labels[phys] = logical
-		if f := faces[logical]; f != "" {
-			d.Labels[phys] = f
-		}
-	}
-	switch {
-	case v.API == devices.APIXInput:
-		d.Inputs = append(tester.XInputButtonNames(), "LT", "RT")
-	case len(v.Profile.ButtonMap) > 0:
-		d.Inputs = slices.SortedFunc(maps.Keys(v.Profile.ButtonMap), inputlog.Compare)
-	default:
-		if l, err := hid.ReadLayout(v.ID); err == nil {
-			for _, u := range l.Buttons {
-				d.Inputs = append(d.Inputs, hid.ButtonName(u))
-			}
-		}
-	}
-	return d
 }

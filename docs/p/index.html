@@ -1,0 +1,144 @@
+<!doctype html>
+<!-- Opens a profile shared by GPM. The profile is after the "#" of the address,
+     which browsers do not send to the server; this page has no backend.
+     Its address is PageURL in internal/share/share.go: links already shared
+     depend on it. -->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Perfil do GPM</title>
+  <style>
+    :root { --bg: #111318; --card: #1e222b; --line: #2b303b; --text: #e6e8ee; --muted: #9aa2b3; --accent: #3f6fe0; --err: #ff8080; color-scheme: dark; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+    main { max-width: 520px; margin: 0 auto; padding: 24px 16px 40px; }
+    .brand { color: var(--muted); margin: 0; font-size: 14px; }
+    h1 { font-size: 24px; line-height: 1.25; margin: 4px 0 2px; overflow-wrap: anywhere; }
+    h2 { font-size: 16px; margin: 0 0 8px; }
+    p { margin: 0 0 12px; }
+    .muted { color: var(--muted); font-size: 14px; }
+    section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-top: 16px; }
+    button { display: block; width: 100%; min-height: 48px; margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    button:focus-visible { outline: 2px solid #9db8ff; outline-offset: 2px; }
+    table { width: 100%; border-collapse: collapse; font-size: 15px; }
+    td { padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+    td:last-child { text-align: right; color: var(--muted); padding-left: 12px; }
+    a { color: #9db8ff; }
+    #error { color: var(--err); }
+    #status { min-height: 24px; margin: 10px 0 0; text-align: center; }
+  </style>
+</head>
+<body>
+<main>
+  <p class="brand">Perfil de controle do GPM</p>
+  <div id="ok" hidden>
+    <h1 id="name"></h1>
+    <p id="model" class="muted"></p>
+    <section>
+      <h2>Levar para o computador</h2>
+      <p>Mande o link para o computador. Lá, abra o GPM, clique em <b>Importar perfil</b> e cole.</p>
+      <button id="send" class="primary" hidden>Enviar link</button>
+      <button id="copy">Copiar link</button>
+      <button id="save">Baixar arquivo</button>
+      <p id="status" class="muted" role="status"></p>
+    </section>
+    <section><h2>Configuração</h2><table><tbody id="facts"></tbody></table></section>
+    <section id="map-card"><h2>Mapa de botões</h2><table><tbody id="map"></tbody></table></section>
+  </div>
+  <div id="bad" hidden>
+    <h1>Não foi possível abrir o perfil</h1>
+    <p id="error"></p>
+  </div>
+  <p class="muted" style="margin-top:20px">O perfil está dentro do próprio link e não é enviado a nenhum servidor. Ainda não tem o GPM? <a href="https://github.com/jcezardasilva/gpm/releases" rel="noopener">Baixe para Windows</a>.</p>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const PLATFORMS = { xbox: "Xbox", playstation: "PlayStation", switch: "Nintendo Switch", wii: "Nintendo Wii", gamecube: "GameCube", steam: "Steam", arcade: "Arcade", generic: "Genérico" };
+const BUTTONS = {
+  south: "Face inferior", east: "Face direita", west: "Face esquerda", north: "Face superior",
+  l1: "Ombro esquerdo", r1: "Ombro direito", l2: "Gatilho esquerdo", r2: "Gatilho direito",
+  select: "Select", start: "Start", l3: "Analógico esquerdo (clique)", r3: "Analógico direito (clique)", home: "Home",
+  dpad_up: "Direcional para cima", dpad_down: "Direcional para baixo", dpad_left: "Direcional para a esquerda", dpad_right: "Direcional para a direita",
+};
+const PREFIX = "GPM1.", MAX = 65536;
+
+async function decode(code) {
+  const bin = atob(code.slice(PREFIX.length).replace(/-/g, "+").replace(/_/g, "/"));
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
+  const parts = [];
+  for (let size = 0; ;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if ((size += value.length) > MAX) throw new Error("too big");
+    parts.push(value);
+  }
+  const data = JSON.parse(await new Blob(parts).text());
+  if (data.gpm !== 1 || !data.profile || typeof data.profile !== "object") throw new Error("format");
+  return data;
+}
+
+// Everything in the profile comes from someone else: only textContent is used.
+function row(tbody, a, b) {
+  const tr = tbody.insertRow();
+  tr.insertCell().textContent = a;
+  tr.insertCell().textContent = b;
+}
+
+function fail(message) {
+  $("ok").hidden = true;
+  $("bad").hidden = false;
+  $("error").textContent = message;
+}
+
+async function open() {
+  $("ok").hidden = $("bad").hidden = true;
+  $("facts").replaceChildren();
+  $("map").replaceChildren();
+  $("status").textContent = "";
+  const code = location.hash.slice(1);
+  if (!code.startsWith(PREFIX)) return fail("Este endereço não contém um perfil. Leia de novo o QR code mostrado pelo GPM.");
+  if (!("DecompressionStream" in window)) return fail("Este navegador é antigo demais para mostrar o perfil, mas o link funciona: copie o endereço e cole em Importar perfil, no GPM.");
+  let data;
+  try { data = await decode(code); }
+  catch { return fail("O link está incompleto ou foi alterado. Leia o QR code ou copie o link de novo."); }
+
+  const p = data.profile;
+  const name = String(p.alias || p.name || "Controle");
+  $("name").textContent = name;
+  $("model").textContent = `${p.name ?? ""} · ${p.vid}:${p.pid}`;
+  row($("facts"), "Plataforma", PLATFORMS[p.platform] ?? "—");
+  row($("facts"), "Zona morta", `${Math.round((Number(p.deadzone) || 0) * 100)}%`);
+  row($("facts"), "Eixo Y invertido", p.invertY ? "Sim" : "Não");
+  const byButton = new Map(Object.entries(p.buttonMap ?? {}).map(([input, button]) => [button, input]));
+  for (const [id, label] of Object.entries(BUTTONS)) if (byButton.has(id)) row($("map"), label, byButton.get(id));
+  $("map-card").hidden = !$("map").rows.length;
+
+  const url = location.href;
+  const say = (text) => { $("status").textContent = text; };
+  $("send").hidden = !navigator.share;
+  $("send").onclick = () => navigator.share({ title: `Perfil do GPM: ${name}`, url })
+    .catch((e) => { if (e.name !== "AbortError") say("Não foi possível enviar. Copie o link."); });
+  $("copy").onclick = () => navigator.clipboard.writeText(url)
+    .then(() => say("Link copiado."), () => say("Não foi possível copiar. Copie o endereço do navegador."));
+  $("save").onclick = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2) + "\n"], { type: "application/json" }));
+    a.download = `${name.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-")}.gpm.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  };
+  $("ok").hidden = false;
+}
+addEventListener("hashchange", open);
+open();
+</script>
+</body>
+</html>

@@ -32,6 +32,8 @@ type entry struct {
 	sess *Session
 	err  string
 	fail atomic.Bool // set by the reader goroutine when it dies
+
+	activity *activity
 }
 
 func (e *entry) halt() {
@@ -154,10 +156,12 @@ func (p *Pool) SetSlot(deviceID string, slot int) error {
 		if other.XInput && other.slot == slot {
 			other.halt()
 			other.slot = e.slot
+			other.activity = newActivity(time.Now()) // it was measuring another controller
 		}
 	}
 	e.halt()
 	e.slot = slot
+	e.activity = newActivity(time.Now())
 	p.Refresh()
 	return nil
 }
@@ -183,7 +187,7 @@ func (p *Pool) sync() {
 	hasXInput := false
 	for _, t := range targets {
 		if p.entries[t.ID] == nil {
-			p.entries[t.ID] = &entry{Target: t, slot: -1}
+			p.entries[t.ID] = &entry{Target: t, slot: -1, activity: newActivity(time.Now())}
 		}
 		hasXInput = hasXInput || t.XInput
 	}
@@ -243,9 +247,15 @@ func (p *Pool) ensure(e *entry) {
 	if e.sess != nil {
 		return
 	}
+	activity := e.activity
 	sink := Sink{
 		OnState: p.onState,
-		OnRaw:   p.onRaw,
+		OnRaw: func(s State) {
+			activity.push(s, time.Now())
+			if p.onRaw != nil {
+				p.onRaw(s)
+			}
+		},
 		// Runs in the reader goroutine; the next sync picks it up.
 		OnError: func(error) { e.fail.Store(true) },
 	}

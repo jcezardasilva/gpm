@@ -1,0 +1,57 @@
+# Publishes a release when a tag such as v0.2.0 is pushed.
+# The secret GPM_SIGNING_KEY has the private key made by gpm-sign keygen.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Release notes from the CHANGELOG
+        run: |
+          bash .github/release-notes.sh "${GITHUB_REF_NAME#v}" > notes.md
+          cat notes.md
+
+      - name: Test
+        run: go vet ./... && go test ./...
+
+      - name: Build
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          go build -trimpath -ldflags "-H windowsgui -s -w -X main.version=$v" -o dist/gpm.exe .
+          go build -trimpath -ldflags "-s -w -X main.version=$v" -o dist/gpm-mcp.exe ./cmd/gpm-mcp
+          go build -o gpm-sign.exe ./cmd/gpm-sign
+
+      - name: Sign
+        env:
+          GPM_SIGNING_KEY: ${{ secrets.GPM_SIGNING_KEY }}
+        run: |
+          ./gpm-sign.exe sign "$GITHUB_REF_NAME" dist/gpm.exe
+          cd dist && sha256sum gpm.exe gpm-mcp.exe > SHA256SUMS
+
+      # gh only publishes the release after sending every file.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "GPM ${GITHUB_REF_NAME#v}" --notes-file notes.md \
+            dist/gpm.exe dist/gpm.exe.sig dist/gpm-mcp.exe dist/SHA256SUMS

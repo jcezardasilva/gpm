@@ -1,4 +1,6 @@
-package main
+//go:build windows
+
+package core
 
 import (
 	"errors"
@@ -10,6 +12,7 @@ import (
 
 	"gpm/internal/devices"
 	"gpm/internal/hid"
+	"gpm/internal/profiles"
 	"gpm/internal/steam"
 )
 
@@ -34,17 +37,20 @@ type SteamResult struct {
 	SteamRunning bool `json:"steamRunning"` // GPM will rewrite the mapping when Steam exits
 }
 
-// steamSync keeps mappings applied while Steam is open: Steam rewrites
-// config.vdf from memory when it exits, which would drop our change, so GPM
-// writes them again as soon as steam.exe ends.
-type steamSync struct {
+// SteamSync writes profiles into Steam. It keeps mappings applied while Steam
+// is open: Steam rewrites config.vdf from memory when it exits, which would
+// drop our change, so GPM writes them again as soon as steam.exe ends.
+type SteamSync struct {
+	OnApplied func(count int) // written again after Steam exited
+	OnError   func(error)
+
 	mu      sync.Mutex
 	pending map[string]string // GUID -> line
 	waiting bool
 	stop    chan struct{}
 }
 
-func (s *GPMService) steamStatus() (SteamStatus, string) {
+func steamStatus() (SteamStatus, string) {
 	dir, err := steam.FindDir()
 	if err != nil {
 		return SteamStatus{Error: err.Error()}, ""
@@ -52,18 +58,14 @@ func (s *GPMService) steamStatus() (SteamStatus, string) {
 	return SteamStatus{Found: true, Dir: dir, Running: steam.RunningPID() != 0}, dir
 }
 
-// SteamStatus reports whether Steam is installed and running.
-func (s *GPMService) SteamStatus() SteamStatus {
-	st, _ := s.steamStatus()
+// GetSteamStatus reports whether Steam is installed and running.
+func GetSteamStatus() SteamStatus {
+	st, _ := steamStatus()
 	return st
 }
 
 // buildSteamMapping turns the saved profile of a connected device into an SDL line.
-func (s *GPMService) buildSteamMapping(deviceID string) (steam.Mapping, error) {
-	d, ok := s.watcher.Get(deviceID)
-	if !ok {
-		return steam.Mapping{}, errors.New("conecte o controle para aplicar na Steam")
-	}
+func buildSteamMapping(store *profiles.Store, d devices.Device) (steam.Mapping, error) {
 	if d.API == devices.APIXInput {
 		return steam.Mapping{}, errors.New("controles XInput (Xbox) já são reconhecidos nativamente pela Steam")
 	}
@@ -71,7 +73,7 @@ func (s *GPMService) buildSteamMapping(deviceID string) (steam.Mapping, error) {
 	if err != nil {
 		return steam.Mapping{}, err
 	}
-	p, _ := s.store.Resolve(d.ProfileKey(), d.ModelKey())
+	p, _ := store.Resolve(d.ProfileKey(), d.ModelKey())
 	vid, _ := strconv.ParseUint(d.VID, 16, 16)
 	pid, _ := strconv.ParseUint(d.PID, 16, 16)
 	name := d.Name
@@ -84,13 +86,13 @@ func (s *GPMService) buildSteamMapping(deviceID string) (steam.Mapping, error) {
 	}, p.ButtonMap, p.InvertY)
 }
 
-// SteamPreview shows the mapping that ApplyToSteam would write for a device.
-func (s *GPMService) SteamPreview(deviceID string) (SteamPreview, error) {
-	m, err := s.buildSteamMapping(deviceID)
+// PreviewSteam shows the mapping that Apply would write for a device.
+func PreviewSteam(store *profiles.Store, d devices.Device) (SteamPreview, error) {
+	m, err := buildSteamMapping(store, d)
 	if err != nil {
 		return SteamPreview{}, err
 	}
-	st, dir := s.steamStatus()
+	st, dir := steamStatus()
 	pv := SteamPreview{Mapping: m, Status: st}
 	if dir != "" {
 		if cur, ok := steam.ReadBinding(dir, m.GUID); ok {
@@ -100,10 +102,10 @@ func (s *GPMService) SteamPreview(deviceID string) (SteamPreview, error) {
 	return pv, nil
 }
 
-// ApplyToSteam writes the device's saved profile into Steam's controller
+// Apply writes the device's saved profile into Steam's controller
 // mappings. Steam only reads them at startup, so it must be restarted.
-func (s *GPMService) ApplyToSteam(deviceID string) (SteamResult, error) {
-	m, err := s.buildSteamMapping(deviceID)
+func (ss *SteamSync) Apply(store *profiles.Store, d devices.Device) (SteamResult, error) {
+	m, err := buildSteamMapping(store, d)
 	if err != nil {
 		return SteamResult{}, err
 	}
@@ -119,13 +121,12 @@ func (s *GPMService) ApplyToSteam(deviceID string) (SteamResult, error) {
 	res := SteamResult{Mapping: m}
 	if pid := steam.RunningPID(); pid != 0 {
 		res.SteamRunning = true
-		s.steamRewriteOnExit(dir, pid, m)
+		ss.rewriteOnExit(dir, pid, m)
 	}
 	return res, nil
 }
 
-func (s *GPMService) steamRewriteOnExit(dir string, pid uint32, m steam.Mapping) {
-	ss := &s.steam
+func (ss *SteamSync) rewriteOnExit(dir string, pid uint32, m steam.Mapping) {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
 	if ss.pending == nil {
@@ -149,16 +150,20 @@ func (s *GPMService) steamRewriteOnExit(dir string, pid uint32, m steam.Mapping)
 		}
 		if err := steam.WriteBindings(dir, lines); err != nil {
 			slog.Error("rewriting steam mappings", "err", err)
-			s.app.Event.Emit("steam:error", err.Error())
+			if ss.OnError != nil {
+				ss.OnError(err)
+			}
 			return
 		}
 		slog.Info("steam mappings rewritten after exit", "count", len(lines))
-		s.app.Event.Emit("steam:applied", len(lines))
+		if ss.OnApplied != nil {
+			ss.OnApplied(len(lines))
+		}
 	}()
 }
 
-func (s *GPMService) stopSteamSync() {
-	ss := &s.steam
+// Stop gives up on the mappings that were waiting for Steam to exit.
+func (ss *SteamSync) Stop() {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
 	if ss.stop != nil {

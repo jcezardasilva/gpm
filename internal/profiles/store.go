@@ -37,6 +37,12 @@ type Settings struct {
 	OverlayCorner string `json:"overlayCorner,omitempty"` // "top-right" if empty
 	// Hides what is being pressed from the overlay, for fair local matches.
 	OverlayHideInputs bool `json:"overlayHideInputs,omitempty"`
+	// The app draws its own title bar instead of using the one from Windows.
+	CustomTitleBar bool `json:"customTitleBar,omitempty"`
+	// Leaves the drawings gray instead of using the color of each controller.
+	PlainDrawings bool `json:"plainDrawings,omitempty"`
+	// Never contacts GitHub on its own to look for new versions.
+	NoUpdateCheck bool `json:"noUpdateCheck,omitempty"`
 }
 
 type fileFormat struct {
@@ -45,11 +51,35 @@ type fileFormat struct {
 	Profiles map[string]*Profile `json:"profiles"`
 }
 
-// Store is a concurrency-safe JSON-backed profile store.
+// Store is a concurrency-safe JSON-backed profile store. Other processes may
+// change the same file: every write starts from what is on disk, and Reload
+// picks up their changes.
 type Store struct {
 	path string
 	mu   sync.RWMutex
 	data fileFormat
+	seen fileStamp // file version that data came from
+}
+
+type fileStamp struct {
+	mod  time.Time
+	size int64
+}
+
+func stamp(path string) (fileStamp, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return fileStamp{}, err
+	}
+	return fileStamp{fi.ModTime(), fi.Size()}, nil
+}
+
+func emptyFile() fileFormat {
+	return fileFormat{
+		Version:  1,
+		Settings: Settings{PopupOnChange: true},
+		Profiles: map[string]*Profile{},
+	}
 }
 
 // DefaultPath returns %APPDATA%\GPM\profiles.json.
@@ -61,35 +91,116 @@ func DefaultPath() (string, error) {
 	return filepath.Join(dir, "GPM", "profiles.json"), nil
 }
 
+var errCorrupt = errors.New("profiles file is corrupt")
+
 // Open loads the store, creating an empty one if the file does not exist.
 func Open(path string) (*Store, error) {
-	s := &Store{path: path, data: fileFormat{
-		Version:  1,
-		Settings: Settings{PopupOnChange: true},
-		Profiles: map[string]*Profile{},
-	}}
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
-	}
+	s := &Store{path: path, data: emptyFile()}
+	unlock, err := lockFile(path + ".lock")
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &s.data); err != nil {
-		// Keep the broken file for inspection instead of silently overwriting it.
-		_ = os.Rename(path, path+".corrupt-"+time.Now().Format("20060102-150405"))
-		return nil, fmt.Errorf("profiles file is corrupt (moved aside): %w", err)
-	}
-	if s.data.Profiles == nil {
-		s.data.Profiles = map[string]*Profile{}
+	defer unlock()
+	if err := s.loadLocked(); err != nil {
+		if errors.Is(err, errCorrupt) {
+			// Keep the broken file for inspection instead of silently overwriting it.
+			_ = os.Rename(path, path+".corrupt-"+time.Now().Format("20060102-150405"))
+			return nil, fmt.Errorf("file moved aside: %w", err)
+		}
+		return nil, err
 	}
 	return s, nil
+}
+
+// loadLocked replaces the data with what is on disk. A missing file changes
+// nothing. The caller holds the file lock and, once shared, s.mu.
+func (s *Store) loadLocked() error {
+	st, err := stamp(s.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	b, err := os.ReadFile(s.path)
+	if err != nil {
+		return err
+	}
+	data := emptyFile()
+	if err := json.Unmarshal(b, &data); err != nil {
+		return fmt.Errorf("%w: %w", errCorrupt, err)
+	}
+	if data.Profiles == nil {
+		data.Profiles = map[string]*Profile{}
+	}
+	s.data, s.seen = data, st
+	return nil
+}
+
+// Reload picks up changes made by another process and reports whether there
+// were any. It is cheap when the file has not changed.
+func (s *Store) Reload() (changed bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, err := stamp(s.path)
+	if errors.Is(err, os.ErrNotExist) || (err == nil && st == s.seen) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	unlock, err := lockFile(s.path + ".lock")
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	if err := s.loadLocked(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// mutate applies fn to the current contents of the file and saves the result.
+// Nothing is written if fn fails; fn must not change the data in that case.
+func (s *Store) mutate(fn func() error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	unlock, err := lockFile(s.path + ".lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	before := s.seen
+	if err := s.loadLocked(); err != nil {
+		return err
+	}
+	// Loading here must not hide another process' change from Reload.
+	foreign := s.seen != before
+	if err := fn(); err != nil {
+		if foreign {
+			s.seen = before
+		}
+		return err
+	}
+	if err := s.saveLocked(); err != nil {
+		return err
+	}
+	if foreign {
+		s.seen = before
+		return nil
+	}
+	s.seen, err = stamp(s.path)
+	return err
 }
 
 // Get returns a copy of the profile with the exact key.
 func (s *Store) Get(key string) (Profile, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return s.getLocked(key)
+}
+
+func (s *Store) getLocked(key string) (Profile, bool) {
 	p, ok := s.data.Profiles[key]
 	if !ok {
 		return Profile{}, false
@@ -100,11 +211,17 @@ func (s *Store) Get(key string) (Profile, bool) {
 // Resolve returns the profile for a device: exact key first, then the model
 // profile as a template (re-keyed, not yet saved). found reports an exact match.
 func (s *Store) Resolve(key, modelKey string) (p Profile, found bool) {
-	if p, ok := s.Get(key); ok {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.resolveLocked(key, modelKey)
+}
+
+func (s *Store) resolveLocked(key, modelKey string) (p Profile, found bool) {
+	if p, ok := s.getLocked(key); ok {
 		return p, true
 	}
 	if key != modelKey {
-		if tmpl, ok := s.Get(modelKey); ok {
+		if tmpl, ok := s.getLocked(modelKey); ok {
 			tmpl.Key, tmpl.Alias, tmpl.Color = key, "", ""
 			tmpl.FirstSeen, tmpl.LastSeen = time.Time{}, time.Time{}
 			return tmpl, false
@@ -115,14 +232,34 @@ func (s *Store) Resolve(key, modelKey string) (p Profile, found bool) {
 
 // Put saves a profile and writes the file.
 func (s *Store) Put(p Profile) error {
+	return s.mutate(func() error { return s.putLocked(p) })
+}
+
+// Update edits a profile starting from its latest saved version (or from the
+// template that Resolve gives) and saves it. Nothing is saved if fn fails.
+func (s *Store) Update(key, modelKey string, fn func(*Profile) error) (Profile, error) {
+	var out Profile
+	err := s.mutate(func() error {
+		p, _ := s.resolveLocked(key, modelKey)
+		if err := fn(&p); err != nil {
+			return err
+		}
+		if err := s.putLocked(p); err != nil {
+			return err
+		}
+		out, _ = s.getLocked(p.Key)
+		return nil
+	})
+	return out, err
+}
+
+func (s *Store) putLocked(p Profile) error {
 	if p.Key == "" {
 		return errors.New("profile key is empty")
 	}
 	if p.ButtonMap == nil {
 		p.ButtonMap = map[string]string{}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if old, ok := s.data.Profiles[p.Key]; ok {
 		if p.FirstSeen.IsZero() {
 			p.FirstSeen = old.FirstSeen
@@ -136,7 +273,7 @@ func (s *Store) Put(p Profile) error {
 	}
 	c := clone(&p)
 	s.data.Profiles[p.Key] = &c
-	return s.saveLocked()
+	return nil
 }
 
 // Touch records that a device was seen, creating its profile if needed.
@@ -147,10 +284,10 @@ func (s *Store) Touch(p Profile) error {
 
 // Delete removes a profile.
 func (s *Store) Delete(key string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.data.Profiles, key)
-	return s.saveLocked()
+	return s.mutate(func() error {
+		delete(s.data.Profiles, key)
+		return nil
+	})
 }
 
 // List returns all profiles, most recently seen first.
@@ -172,19 +309,16 @@ func (s *Store) Settings() Settings {
 	return s.data.Settings
 }
 
-// SetSettings saves the app preferences.
-func (s *Store) SetSettings(v Settings) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.data.Settings = v
-	return s.saveLocked()
+// UpdateSettings edits the app preferences, keeping what others changed.
+func (s *Store) UpdateSettings(fn func(*Settings)) error {
+	return s.mutate(func() error {
+		fn(&s.data.Settings)
+		return nil
+	})
 }
 
 // saveLocked writes atomically: temp file in the same folder, then rename.
 func (s *Store) saveLocked() error {
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
-		return err
-	}
 	b, err := json.MarshalIndent(s.data, "", "  ")
 	if err != nil {
 		return err
@@ -202,7 +336,11 @@ func (s *Store) saveLocked() error {
 		os.Remove(tmp.Name())
 		return err
 	}
-	return os.Rename(tmp.Name(), s.path)
+	if err := os.Rename(tmp.Name(), s.path); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	return nil
 }
 
 func clone(p *Profile) Profile {

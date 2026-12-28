@@ -14,7 +14,7 @@ cada dispositivo**.
 |---|---|
 | App na bandeja, inicia com o login, instância única | Windows Service (Session 0) |
 | Detecção de conexão/desconexão USB e Bluetooth (HID + XInput) | Remapeamento aplicado aos jogos (driver virtual + HidHide) |
-| Identificação de plataforma por VID/PID (Xbox, PlayStation, Switch, Wii…) | Rumble, LEDs, bateria por protocolo proprietário |
+| Identificação de plataforma por VID/PID (Xbox, PlayStation, Switch, Wii…) | LEDs; bateria e vibração de Switch e Wii |
 | Perfil salvo por dispositivo: apelido, cor, plataforma, mapa de botões, zona morta | Sincronização em nuvem |
 | Mosaico com o estado ao vivo de todos os controles ao mesmo tempo (botões, eixos e direcional) | Calibração gravada no driver |
 | Layout visual selecionável: Xbox, PlayStation, Switch Pro, Wii Remote, GameCube, Steam Deck, Arcade, Genérico | Editor de layouts personalizados |
@@ -97,6 +97,9 @@ A chave do perfil é `VID:PID:SERIAL`, ou `VID:PID` quando não existe serial es
   Assim, dois controles idênticos sem serial compartilham configuração.
 
 Arquivo: `%APPDATA%\GPM\profiles.json`. A gravação é atômica (escreve em temp e renomeia).
+O app e os servidores MCP usam o arquivo ao mesmo tempo: cada escrita trava `profiles.json.lock`, relê o
+arquivo e só então aplica a mudança. O app confere a data do arquivo a cada segundo e recarrega se
+outro processo gravou.
 
 ```json
 {
@@ -144,11 +147,33 @@ testador e à documentação do controle. Na fase 2 ele será a entrada do remap
 - Limitações: Wiimote e Joy-Con por Bluetooth só mandam relatório completo depois de um
   comando de inicialização proprietário, que fica para a fase 2.
 
+### 3.4.1 Bateria, tempo sem uso e vibração
+
+- **Bateria** (`core.GetPower`), da fonte mais precisa para a menos: relatório de entrada (DualShock 4 e
+  DualSense, passos de 10%); propriedade `{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2` do devnode, só em Bluetooth LE
+  e só nos ancestrais do próprio controle; `XInputGetBatteryInformation` (4 níveis ou "por cabo").
+- **Tempo sem uso.** Medido pelas leituras do `tester.Pool`: botão, direcional ou eixo que se afaste mais de 0,1
+  da última posição. Só conta enquanto os controles são lidos (janela ou overlay visível). Sem nenhuma entrada
+  desde o início da leitura, é um mínimo ("pelo menos").
+- **Tempo até desligar.** É do firmware e nenhuma API o informa. Para controles Xbox sem fio usamos 15 min, valor
+  muito citado mas sem confirmação oficial encontrada; para os demais, "não informa".
+  O overlay pisca o cartão (`turningOff`) entre 1 min antes e 1 min depois desse limite; passado isso, o controle
+  não seguiu a estimativa e o aviso para.
+- **Vibração** (`tester.Vibrator`): `XInputSetState` ou relatório de saída HID da Sony (`internal/hid/sony.go`, com CRC no
+  Bluetooth). Um teste por controle, de até 5 s; os motores são sempre desligados no fim, em erro e ao sair.
+- **Sony por Bluetooth.** O primeiro relatório de saída troca os relatórios de entrada de 0x01 para 0x11 (DS4) ou
+  0x31 (DualSense), que o descritor não explica. `Sony.Input` os reescreve como 0x01. O GPM não provoca essa troca só
+  para ler a bateria, porque jogos DirectInput podem parar de ler o controle até ele reconectar.
+
 ### 3.5 GUI e ciclo de vida
 
 - Ao iniciar, só o ícone da bandeja aparece. `--show` abre a janela.
 - A tela principal é um **mosaico** (grade ou linha, preferência em `localStorage`) com todos os
-  controles ao vivo. **Configurar** abre o painel de um controle no lugar do mosaico.
+  controles ao vivo. Os perfis desconectados vêm depois, esmaecidos, ou ficam no menu lateral (também em
+  `localStorage`). Os ajustes ficam num painel lateral (`#prefs`).
+  O corpo do desenho usa a cor do perfil ou da plataforma, a menos que `plainDrawings` esteja ligado.
+  A barra do topo (`#topbar`) só aparece no lugar da barra de título do Windows (`customTitleBar`, no
+  `profiles.json`, via `SetFrameless`) ou do menu lateral oculto (`localStorage`). **Configurar** abre o painel de um controle no lugar do mosaico.
 - **Ao conectar**, a janela aparece e o novo controle é destacado no mosaico (evento
   `ui:focus-device`). Se um painel estiver aberto, ele continua aberto: só um aviso aparece.
 - Ao desconectar, a janela aparece com a lista atualizada.
@@ -190,8 +215,12 @@ botões que o layout atual não desenha aparecem esmaecidos.
 | `ListDevices() []DeviceView` | Dispositivos conectados, cada um com seu perfil |
 | `SaveProfile(Profile) error` | Salva apelido, cor, plataforma, mapa, zona morta |
 | `ForgetProfile(key)` | Apaga um perfil |
+| `ShareProfile(Profile)` / `ExportProfile(Profile)` | Código, link e QR code / arquivo (3.9) |
+| `ReadShared(texto)` / `ImportProfile(key, texto)` | Confere / aplica um perfil compartilhado |
 | `ListProfiles() []Profile` | Perfis conhecidos, inclusive de dispositivos desconectados |
 | `TesterStatus()` / `SetXInputSlot(deviceID, slot)` | Situação da leitura ao vivo e slot XInput de cada controle |
+| `PowerStatus()` / `Vibrate(deviceID, forte, fraco, ms)` / `StopVibration(deviceID)` | Bateria, tempo sem uso e teste de vibração (3.4.1) |
+| `GetUpdate()` / `CheckForUpdate()` / `InstallUpdate()` / `SetAutoUpdate(bool)` | Atualizações (3.10); evento `update:changed` |
 | `GetSettings()` / `SetAutostart(bool)` / `SetPopupOnChange(bool)` | Preferências |
 | `SetOverlay(bool)` / `SetOverlayCorner(canto)` / `SetOverlayInputs(bool)` | Overlay |
 | `OpenWindowsTool(nome)` | Abre as telas de Bluetooth e de controles do Windows (ajuda) |
@@ -232,10 +261,57 @@ os botões na posição certa, via Steam Input.
 - **Limites.** Só vale para jogos abertos pela Steam com Steam Input ligado. A **ordem dos
   jogadores** não é controlada: depende da Steam e da ordem de conexão. Isso fica para a fase 3.
 
+### 3.8 Servidor MCP (`gpm-mcp`)
+
+- **Executável separado.** No stdio, é o cliente que inicia o processo, e o `gpm.exe` tem instância
+  única e não tem console. O `gpm-mcp` não depende do Wails nem do app aberto; o que os dois têm em
+  comum fica em `internal/core`.
+- **SDK.** `github.com/modelcontextprotocol/go-sdk`, o oficial. As mesmas ferramentas
+  (`internal/mcpserver`) atendem os dois transportes. No stdio, os logs vão para stderr.
+- **HTTP.** Endpoint `/mcp`. Recusa outras origens (`http.CrossOriginProtection`) e DNS rebinding (SDK),
+  e só escuta fora do loopback com `GPM_MCP_TOKEN`.
+- **Estado.** Todas as sessões HTTP compartilham o servidor, então só há uma gravação de cada vez. Ela é
+  independente do modo debug do app. Listar controles não cria perfis; só `update_profile` cria.
+- **XInput.** O slot é deduzido pela ordem dos controles, como no app, mas uma troca feita no app não
+  vale aqui; `read_input` aceita `slot`.
+- **Steam aberta.** A regravação ao sair (3.7) depende de o processo continuar vivo. No stdio ele acaba
+  com a sessão, e `steam_apply` avisa disso.
+
+### 3.9 Compartilhamento de perfis (`internal/share`)
+
+Não há servidor nem conta: o perfil inteiro cabe no que é enviado.
+
+- **Arquivo** `.gpm.json`: `{"gpm": 1, "profile": {…}}`. `gpm` é a versão do formato.
+- **Código**: `GPM1.` + base64url do mesmo JSON comprimido com zlib. O Adler-32 do zlib detecta código
+  cortado ou alterado.
+- **Link**: `https://jcezardasilva.github.io/gpm/p/#<código>`, com cerca de 400 caracteres. O navegador não envia ao
+  servidor o que vem depois do `#`. A página (`docs/p/index.html`, no GitHub Pages) decodifica no próprio
+  aparelho e oferece enviar o link ou baixar o arquivo. O endereço não pode mudar: links antigos dependem dele.
+- **QR code**: o link, com correção L e exibido no tamanho original; reduzido, fica ilegível.
+- **Privacidade.** Número de série e chave ficam de fora, porque o serial pode ser o endereço Bluetooth. O
+  apelido vai junto.
+- **Importação.** O conteúdo é tratado como não confiável: tamanho limitado, inclusive depois de
+  descomprimir, e os mesmos valores aceitos na edição. O usuário escolhe o controle que recebe; sem um conectado,
+  o perfil é salvo como o do modelo (3.3). O apelido existente é mantido.
+
+### 3.10 Atualizações (`internal/update`, `update.go`)
+
+- **Fluxo.** O `app.Updater` do Wails consulta `releases/latest` no GitHub 10 s depois de abrir e a cada 24 h
+  (`noUpdateCheck` desliga). Falhas na busca automática não aparecem na tela. **Atualizar agora** baixa, confere,
+  troca o `gpm.exe` e o reabre; se a troca falhar, a versão anterior volta. Builds sem `-X main.version` não participam.
+- **Assinatura.** `gpm.exe.sig` é um JSON com versão, SHA-256 e assinatura Ed25519 de ambos. Incluir a versão impede
+  que um release antigo, assinado de verdade, seja republicado como novo. Sem assinatura válida, nada é baixado.
+- **Chaves.** A pública está em `internal/update/update.go`. A privada foi criada com `gpm-sign keygen`, fica fora do
+  repositório e vai para o segredo `GPM_SIGNING_KEY` do GitHub Actions. Quem a perder não consegue mais atualizar as
+  cópias instaladas; quem a obtiver pode publicar em nome do autor.
+- **Limite.** Isto não é a assinatura digital do Windows (Authenticode): o SmartScreen ainda pode avisar no primeiro
+  download.
+- **Publicação.** `.github/workflows/release.yml`, ao receber uma tag `vX.Y.Z`.
+
 ## 4. Fases
 
 1. **MVP (este esqueleto)**: detecção, identificação, perfis, testador, bandeja, autostart.
-2. **Protocolos nativos**: inicialização de Wiimote/Joy-Con, bateria (DS4/DS5/Xbox), LEDs, rumble.
+2. **Protocolos nativos**: inicialização de Wiimote/Joy-Con, LEDs. Bateria e vibração já existem para Xbox, DS4 e DualSense.
 3. **Remapeamento nos jogos**: driver de controle virtual (avaliar sucessores do ViGEmBus,
    por exemplo VirtualPad ou um driver UMDF próprio) mais HidHide para esconder o físico.
    O perfil passa a aplicar `buttonMap`, zonas mortas e curvas.

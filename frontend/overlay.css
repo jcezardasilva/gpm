@@ -11,6 +11,12 @@ body:not(.right) { align-items: flex-start; }
 .chip-card .pad { width: 62px; height: 38px; flex: none; }
 .chip-card .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .chip-card.pressing { background: rgba(38, 46, 66, .9); }
+.chip-card .text { min-width: 0; }
+.off-note { display: none; color: var(--warn); font-size: 12px; }
+.turning-off .off-note { display: block; }
+.chip-card.turning-off { border-color: var(--warn); animation: blink 1s ease-in-out infinite alternate; }
+@keyframes blink { to { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .chip-card.turning-off { animation: none; } }
 .chip-card.none { color: var(--muted); border-color: var(--line); padding-left: 12px; }
 
 #debug { width: 100%; padding: 8px 12px; }

@@ -1,6 +1,6 @@
 // Overlay window: which controllers are connected and, in debug mode, what is
 // being recorded.
-import { call, colorOf, displayName, el, IDLE, mapOf, padSvg, paintPad } from "./shared.js";
+import { call, colorOf, displayName, el, IDLE, mapOf, padSvg, paintPad, showPadColors } from "./shared.js";
 
 const $ = (id) => document.getElementById(id);
 const LOG_LINES = 7;
@@ -9,6 +9,8 @@ let platforms = [];
 let devices = [];
 const cards = new Map(); // device id -> { root, svg }
 const live = new Map();  // device id -> last tester state
+let turningOff = new Set(); // ids of the controllers about to turn themselves off
+let visible = false;
 let warnings = 0;
 let showInputs = false; // until the settings say otherwise
 
@@ -16,7 +18,10 @@ function render() {
   cards.clear();
   $("list").replaceChildren(...devices.map((d) => {
     const svg = padSvg(d, platforms);
-    const root = el("div", { className: "chip-card" }, svg, el("span", { className: "name", textContent: displayName(d) }));
+    const root = el("div", { className: "chip-card" }, svg, el("div", { className: "text" },
+      el("div", { className: "name", textContent: displayName(d) }),
+      el("div", { className: "off-note", textContent: "Sem uso: vai desligar em cerca de 1 min" })));
+    root.classList.toggle("turning-off", turningOff.has(d.id));
     root.style.setProperty("--c", colorOf(d.profile));
     cards.set(d.id, { root, svg });
     return root;
@@ -30,6 +35,13 @@ function paint(d) {
   const st = (showInputs && live.get(d.id)) || IDLE;
   const on = paintPad(card.svg, st, d.profile, mapOf(d, d.profile));
   card.root.classList.toggle("pressing", on.size > 0 || (st.buttons ?? []).length > 0);
+}
+
+async function refreshPower() {
+  if (!visible || !devices.length) return;
+  const list = await call("PowerStatus");
+  turningOff = new Set(list.filter((p) => p.turningOff).map((p) => p.deviceId));
+  for (const [id, card] of cards) card.root.classList.toggle("turning-off", turningOff.has(id));
 }
 
 let scheduled = false;
@@ -46,9 +58,11 @@ function setDevices(list) {
 }
 
 function showSettings(v) {
+  visible = v.overlay;
   document.body.classList.toggle("right", v.overlayCorner.endsWith("right"));
   document.body.classList.toggle("bottom", v.overlayCorner.startsWith("bottom"));
   showInputs = v.overlayInputs;
+  showPadColors(v.colorDrawings);
   if (!showInputs) $("log").replaceChildren();
   schedule();
   if (v.debug && $("debug").hidden) {
@@ -84,6 +98,7 @@ async function init() {
   platforms = await call("Platforms");
   showSettings(await call("GetSettings"));
   setDevices(await call("ListDevices"));
+  setInterval(() => refreshPower().catch((e) => console.error("power", e)), 1000);
 }
 
 init().catch((e) => console.error("overlay init", e));

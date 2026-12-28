@@ -53,11 +53,12 @@ function padSvg(d, platforms) {
 
 const platformOf = (platforms, id) => platforms.find((p) => p.id === id) || platforms.at(-1);
 
-/** Paints the body of a drawing with the custom color, if there is one. */
+/** Gives a drawing the color of its controller. The page's "plain-pads" class ignores it. */
 function tintPad(svg, profile) {
-  svg.classList.toggle("tinted", !!profile.color);
-  if (profile.color) svg.style.setProperty("--pad-color", profile.color);
+  svg.style.setProperty("--pad-color", colorOf(profile));
 }
+
+const showPadColors = (on) => document.body.classList.toggle("plain-pads", !on);
 
 // ---- live state -------------------------------------------------------------
 
@@ -124,4 +125,4 @@ function paintPad(svg, st, profile, map) {
   return logicalOn;
 }
 
-export { call, defaultMap, displayName, colorOf, layoutOf, mapOf, el, padSvg, platformOf, tintPad, HAT_DIRS, IDLE, paintPad };
+export { call, defaultMap, displayName, colorOf, layoutOf, mapOf, el, padSvg, platformOf, showPadColors, tintPad, HAT_DIRS, IDLE, paintPad };
