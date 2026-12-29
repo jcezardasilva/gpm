@@ -17,7 +17,7 @@ cada dispositivo**.
 | Identificação de plataforma por VID/PID (Xbox, PlayStation, Switch, Wii…) | LEDs; bateria e vibração de Switch e Wii |
 | Perfil salvo por dispositivo: apelido, cor, plataforma, mapa de botões, zona morta | Sincronização em nuvem |
 | Mosaico com o estado ao vivo de todos os controles ao mesmo tempo (botões, eixos e direcional) | Calibração gravada no driver |
-| Layout visual selecionável: Xbox, PlayStation, Switch Pro, Wii Remote, GameCube, Steam Deck, Arcade, Genérico | Editor de layouts personalizados |
+| Layout visual selecionável: Xbox, PlayStation 5, PlayStation 4, Switch Pro, iPega SW023, Wii Remote, GameCube, Steam Deck, Arcade, Genérico | Editor de layouts personalizados |
 
 ## 2. Stack
 

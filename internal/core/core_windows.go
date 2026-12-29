@@ -53,6 +53,10 @@ func FillDevice(p *profiles.Profile, d devices.Device) {
 
 var colorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
+// extraLayouts are the drawings of frontend/layouts.js besides the one of each
+// platform.
+var extraLayouts = []string{"playstation4", "ipega"}
+
 // ValidateProfile checks the values a user can edit.
 func ValidateProfile(p profiles.Profile) error {
 	if p.Deadzone < 0 || p.Deadzone > 0.5 {
@@ -64,7 +68,7 @@ func ValidateProfile(p profiles.Profile) error {
 	if p.Platform != "" && !validPlatform(p.Platform) {
 		return fmt.Errorf("plataforma desconhecida: %q", p.Platform)
 	}
-	if p.Layout != "" && !validPlatform(p.Layout) { // there is one layout per platform
+	if p.Layout != "" && !validPlatform(p.Layout) && !slices.Contains(extraLayouts, p.Layout) {
 		return fmt.Errorf("layout desconhecido: %q", p.Layout)
 	}
 	logical := devices.Platforms[0].Faces
