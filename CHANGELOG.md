@@ -6,6 +6,18 @@ As mudanças importantes do GPM ficam registradas aqui. O formato segue o
 
 ## [Não lançado]
 
+## [1.1.0] - 2026-12-30
+
+### Adicionado
+
+- Desenhos do DualShock 4 (PlayStation 4) e do iPega SW023. Os controles de PlayStation 4 da Sony passam a usar o
+  desenho novo sozinhos; o do iPega é escolhido em **Configurar**, no campo **Layout**.
+
+### Alterado
+
+- Os desenhos de Xbox, PlayStation 5, Switch Pro, Wii Remote, GameCube e do controle genérico foram refeitos, com
+  formato e posição dos botões mais próximos dos controles reais.
+
 ## [1.0.0] - 2026-12-28
 
 ### Adicionado
@@ -78,7 +90,8 @@ Primeira versão publicada.
 - Wii Remote e Joy-Con por Bluetooth são identificados, mas a leitura é incompleta.
 - Controles iguais sem número de série compartilham o mesmo perfil.
 
-[1.0.0]: https://github.com/jcezardasilva/gpm/compare/v0.2.0...v1.0.0
+[1.1.0]: https://github.com/jcezardasilva/gpm/compare/54d3f24...v1.1.0
+[1.0.0]: https://github.com/jcezardasilva/gpm/compare/v0.2.0...54d3f24
 [0.2.0]: https://github.com/jcezardasilva/gpm/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/jcezardasilva/gpm/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/jcezardasilva/gpm/releases/tag/v0.1.0
