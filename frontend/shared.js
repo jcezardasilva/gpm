@@ -1,5 +1,5 @@
 // Pieces used by both the main window (app.js) and the overlay (overlay.js).
-import { LAYOUTS, layoutForPlatform, renderPad } from "./layouts.js";
+import { LAYOUTS, defaultLayout, renderPad } from "./layouts.js";
 
 const call = (method, ...args) => wails.Call.ByName(`main.GPMService.${method}`, ...args);
 
@@ -18,7 +18,7 @@ const PLAYSTATION_DEFAULT = {
 const displayName = (d) => d.profile?.alias || d.name;
 /** The color the user chose for a controller, or its platform's. */
 const colorOf = (profile) => profile.color || `var(--${profile.platform || "generic"})`;
-const layoutOf = (p) => (p.layout && LAYOUTS[p.layout] ? p.layout : layoutForPlatform(p.platform));
+const layoutOf = (p) => (p.layout && LAYOUTS[p.layout] ? p.layout : defaultLayout(p));
 
 // The saved map, or the usual one for this kind of controller if there is none.
 function mapOf(d, profile) {

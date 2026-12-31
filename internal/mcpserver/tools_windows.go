@@ -49,7 +49,7 @@ type updateProfileArgs struct {
 	Key       string             `json:"key" jsonschema:"campo key do controle conectado ou de um perfil salvo"`
 	Alias     *string            `json:"alias,omitempty" jsonschema:"apelido; vazio remove"`
 	Platform  *string            `json:"platform,omitempty" jsonschema:"id de uma plataforma de list_platforms"`
-	Layout    *string            `json:"layout,omitempty" jsonschema:"desenho usado na janela: id de uma plataforma; vazio usa o padrão da plataforma"`
+	Layout    *string            `json:"layout,omitempty" jsonschema:"desenho usado na janela: id de uma plataforma, playstation4 ou ipega; vazio usa o padrão da plataforma"`
 	Color     *string            `json:"color,omitempty" jsonschema:"cor no formato #rrggbb; vazio usa a cor da plataforma"`
 	ButtonMap *map[string]string `json:"buttonMap,omitempty" jsonschema:"mapa completo, substitui o atual: entrada física (ex.: btn:1) para botão lógico (ex.: south)"`
 	Deadzone  *float64           `json:"deadzone,omitempty" jsonschema:"zona morta dos analógicos, de 0 a 0.5"`
